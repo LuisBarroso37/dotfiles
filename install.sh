@@ -85,6 +85,15 @@ for _cask in ghostty font-jetbrains-mono-nerd-font; do
 done
 unset _cask
 
+# Lets Touch ID for sudo work inside tmux. Its only binary is
+# reattach-to-session-namespace, so it stays out of _formulae, which check.sh
+# resolves to binaries by formula name. Install it before chezmoi apply, because
+# the Touch ID script adds it only if the file exists.
+brew install pam-reattach || {
+  FAILED_PKGS+=" pam-reattach"
+  echo "!! formula 'pam-reattach' did not install — Touch ID for sudo will not work in tmux." >&2
+}
+
 # Optional machine-specific steps live in the ignored install.local.sh.
 if [ -f "$DOTFILES/install.local.sh" ]; then
   echo "==> Running install.local.sh (machine-specific)"

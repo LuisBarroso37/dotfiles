@@ -1,0 +1,61 @@
+{{ if eq .chezmoi.os "darwin" -}}
+#!/bin/sh
+# macOS settings that differ from the default. chezmoi runs this again when the file changes.
+# Removing a line does not reset the setting: macOS keeps the last value.
+set -eu
+
+# Dock tile for an app or a folder, in the format that the Dock stores.
+app() {
+	printf '<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://%s/</string><key>_CFURLStringType</key><integer>15</integer></dict></dict><key>tile-type</key><string>file-tile</string></dict>' "$1"
+}
+# arrangement 2 = date added, displayas 0 = stack, showas 1 = fan.
+folder() {
+	printf '<dict><key>tile-data</key><dict><key>file-data</key><dict><key>_CFURLString</key><string>file://%s/</string><key>_CFURLStringType</key><integer>15</integer></dict><key>arrangement</key><integer>2</integer><key>displayas</key><integer>0</integer><key>showas</key><integer>1</integer></dict><key>tile-type</key><string>directory-tile</string></dict>' "$1"
+}
+
+defaults write com.apple.dock autohide -bool true
+defaults write com.apple.dock autohide-delay -float 0
+defaults write com.apple.dock autohide-time-modifier -float 0
+defaults write com.apple.dock launchanim -bool false
+defaults write com.apple.dock mineffect -string scale
+defaults write com.apple.dock minimize-to-application -bool true
+defaults write com.apple.dock expose-group-apps -bool true
+defaults write com.apple.dock enterMissionControlByTopWindowDrag -bool false
+defaults write com.apple.dock persistent-apps -array \
+	"$(app /System/Applications/Apps.app)" \
+	"$(app /System/Applications/Calendar.app)" \
+	"$(app /System/Applications/Notes.app)" \
+	"$(app /System/Applications/System%20Settings.app)" \
+	"$(app /Applications/Slack.app)" \
+	"$(app /Applications/Zen.app)" \
+	"$(app /Applications/Ghostty.app)"
+# shortcut: $HOME goes into the URL as is, add URL encoding if a home path has a space, & or %.
+defaults write com.apple.dock persistent-others -array "$(folder "$HOME/Downloads")"
+
+defaults write -g AppleInterfaceStyle -string Dark
+defaults write -g ApplePressAndHoldEnabled -bool false
+defaults write -g AppleScrollerPagingBehavior -bool true
+
+defaults write com.apple.finder ShowRemovableMediaOnDesktop -bool false
+defaults write com.apple.desktopservices DSDontWriteNetworkStores -bool true
+defaults write com.apple.desktopservices DSDontWriteUSBStores -bool true
+
+defaults write com.apple.WindowManager EnableTiledWindowMargins -bool false
+defaults write com.apple.WindowManager EnableTopTilingByEdgeDrag -bool false
+
+defaults -currentHost write com.apple.controlcenter BatteryShowPercentage -bool true
+# Hide the Spotlight icon in the menu bar.
+defaults -currentHost write com.apple.Spotlight MenuItemHidden -int 1
+# "Reopen windows when logging back in" off.
+defaults write com.apple.loginwindow TALLogoutSavesState -bool false
+
+# Keyboard shortcuts live in one dictionary. -dict-add changes single entries and keeps the rest.
+# 64 = Spotlight (Cmd-Space, freed for Raycast).
+defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 64 '<dict><key>enabled</key><false/></dict>'
+# 27 = move focus to the next window of the app, set to Ctrl-Opt-Shift-Cmd-C.
+defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 27 '<dict><key>enabled</key><true/><key>value</key><dict><key>parameters</key><array><integer>99</integer><integer>8</integer><integer>1966080</integer></array><key>type</key><string>standard</string></dict></dict>'
+/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
+
+# Some settings only apply after a logout.
+killall Dock Finder 2>/dev/null || true
+{{ end -}}

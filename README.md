@@ -73,6 +73,45 @@ Files that end in `.tmpl` are templates: `home/dot_gitconfig.tmpl`,
 `chezmoi init`. `chezmoi re-add` skips templates, so change these files with
 `chezmoi edit`, for example `chezmoi edit ~/.gitconfig`.
 
+### macOS settings and Touch ID for sudo
+
+`home/.chezmoiscripts/` holds two scripts that chezmoi runs at the end of
+`chezmoi apply`. They do nothing on Linux. Each script runs again only when its
+content changes. chezmoi deploys no file for them.
+
+`run_onchange_after_macos-defaults.sh.tmpl` writes the macOS settings that
+differ from the default with `defaults write`:
+
+- Dock: auto-hide with no delay and no animation, scale effect, minimize into the app icon, the app list and the Downloads stack.
+- Dark mode, and key repeat instead of the accent popup when you hold a key.
+- No `.DS_Store` files on network and USB drives, and no removable media icons on the desktop.
+- Window tiling without margins and without drag to the top edge.
+- Battery percentage in the menu bar, and no Spotlight icon.
+- "Reopen windows when logging back in" off.
+- Keyboard shortcuts: Cmd-Space no longer opens Spotlight, so Raycast can use it, and Ctrl-Opt-Shift-Cmd-C moves focus to the next window of the same app.
+
+The script restarts the Dock and Finder. Some settings only apply after you log
+out. If you remove a line, macOS keeps the last value, so set the default back
+by hand or with `defaults delete`.
+
+To find the key for a setting, run `defaults read > before.txt` (and
+`defaults -currentHost read`), change the setting in System Settings, read
+again and compare the two files.
+
+`run_onchange_after_touch-id-sudo.sh.tmpl` turns on Touch ID for `sudo` in
+`/etc/pam.d/sudo_local`. macOS updates keep this file. The script uses `sudo`
+when the file or the module copy must change, so it can ask for your password. If the file has rules that the
+script did not write, the script stops and asks you to add Touch ID by hand.
+
+If `pam-reattach` is installed in `/opt/homebrew` (Apple Silicon), the script
+also adds it, so Touch ID works inside tmux. `sudo` loads this module as root,
+so the script copies it to the root-owned `/usr/local/lib/pam` and uses that
+copy, not the Homebrew file that your user can change. `install.sh` installs
+`pam-reattach`. If you install or upgrade it later, run `chezmoi apply` again.
+
+Text replacements and Raycast settings are not in the repo. iCloud syncs the
+text replacements, and Raycast uses its own export or cloud sync.
+
 ## Daily workflow
 
 These are the commands you use most. Each one works from any directory.

@@ -1,0 +1,68 @@
+{{ if eq .chezmoi.os "darwin" -}}
+{{- $brew := "/opt/homebrew/lib/pam/pam_reattach.so" -}}
+#!/bin/sh
+# Touch ID for sudo. macOS updates keep /etc/pam.d/sudo_local (they reset /etc/pam.d/sudo).
+set -eu
+file=/etc/pam.d/sudo_local
+tid='auth       sufficient     pam_tid.so'
+want=$tid
+lib=/usr/local/lib/pam
+reattach=$lib/pam_reattach.so
+
+# Stop instead of overwriting rules that this script did not write.
+current=
+if [ -e "$file" ] || [ -L "$file" ]; then
+	current=$(cat "$file") || { echo "Cannot read $file." >&2; exit 1; }
+	if printf '%s\n' "$current" | grep -v '^#' | grep -Fqvx -e '' -e "$tid" \
+		-e "auth       optional       $reattach" -e 'auth       optional       {{ $brew }}'; then
+		echo "$file has rules that this script did not write. Add Touch ID to it by hand." >&2
+		exit 1
+	fi
+fi
+{{ if stat $brew -}}
+
+# pam_reattach (brew install pam-reattach, Apple Silicon) makes Touch ID work inside tmux.
+# sudo loads it as root, so it runs from a root-owned copy, not the user-owned Homebrew file.
+# Homebrew file sha256 {{ include $brew | sha256sum }}: a new version reruns this script.
+want="auth       optional       $reattach
+$tid"
+# True if only root can change this path: not a symlink, owned by root,
+# no group or other write, and no ACL (ls -lde prints ACL entries as extra lines).
+root_only() {
+	# shellcheck disable=SC2012 # find cannot show ACLs.
+	[ ! -L "$1" ] && [ "$(stat -f %u "$1")" = 0 ] && [ $((0$(stat -f %Lp "$1") & 022)) = 0 ] &&
+		[ "$(ls -lde "$1" | wc -l)" -eq 1 ]
+}
+fail() { echo "$1 is not root-only, so Touch ID for sudo is not set up." >&2; exit 1; }
+for dir in /usr /usr/local /usr/local/lib; do root_only "$dir" || fail "$dir"; done
+if [ -e "$lib" ] || [ -L "$lib" ]; then root_only "$lib" || fail "$lib"; else sudo install -d -o root -g wheel -m 755 "$lib"; fi
+# The PAM loader tries pam_reattach.so.2 before pam_reattach.so.
+if [ -e "$reattach.2" ] || [ -L "$reattach.2" ]; then fail "$reattach.2 exists and"; fi
+# install copies into a directory instead of replacing it.
+if [ -d "$reattach" ]; then fail "$reattach is a directory and"; fi
+if ! { [ -f "$reattach" ] && root_only "$reattach" && cmp -s {{ $brew }} "$reattach"; }; then
+	# -S replaces the file (or a symlink) in one step, so sudo never sees it missing.
+	# Copy first: install refuses when the old copy is a symlink to the source.
+	tmp=$(mktemp)
+	cp {{ $brew }} "$tmp"
+	# A damaged copy would replace a working module and break sudo.
+	if [ "$(file -b "$tmp")" != "Mach-O 64-bit bundle arm64" ] || ! codesign --verify "$tmp" 2>/dev/null; then
+		rm -f "$tmp"
+		echo "{{ $brew }} is not a signed arm64 PAM module. Reinstall pam-reattach." >&2
+		exit 1
+	fi
+	sudo install -S -o root -g wheel -m 444 "$tmp" "$reattach"
+	if ! { [ -f "$reattach" ] && root_only "$reattach" && cmp -s "$tmp" "$reattach"; }; then
+		rm -f "$tmp"
+		fail "$reattach"
+	fi
+	rm -f "$tmp"
+fi
+{{ end -}}
+
+[ "$current" = "$want" ] && exit 0
+tmp=$(mktemp)
+printf '%s\n' "$want" >"$tmp"
+sudo install -S -o root -g wheel -m 444 "$tmp" "$file"
+rm -f "$tmp"
+{{ end -}}
