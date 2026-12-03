@@ -464,8 +464,8 @@ else
   fail "Worktrunk docs, config or zsh integration missing"
 fi
 
-# Prefix attribution. tmux and herdr both run here and own DIFFERENT prefixes —
-# tmux keeps stock C-b precisely so herdr can have C-a. That makes every
+# Prefix attribution only applies when tmux and herdr use different prefixes.
+# tmux keeps stock C-b. With different prefixes, every
 # "<prefix> <key>" string in a doc or comment a factual claim about which of the
 # two multiplexers handles it, and those claims drift silently: a key bound in
 # tmux.conf but written with herdr's prefix sends the user to the wrong program
@@ -473,8 +473,10 @@ fi
 # files, so it is a recurrence worth gating rather than a one-off typo.
 herdr_prefix="$(sed -n 's/^[[:space:]]*prefix[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
   home/private_dot_config/herdr/config.toml 2>/dev/null | head -1)"
-if [ -n "$herdr_prefix" ] && [ -f home/private_dot_config/tmux/tmux.conf ]; then
-  # "ctrl+a" → the human spellings a doc or comment would plausibly use.
+if [ "$herdr_prefix" = "ctrl+b" ]; then
+  skip "prefix attribution" "tmux and herdr share Ctrl+b"
+elif [ -n "$herdr_prefix" ] && [ -f home/private_dot_config/tmux/tmux.conf ]; then
+  # Convert the prefix to the human spellings a doc or comment would use.
   hp_short="C-${herdr_prefix#ctrl+}"
   hp_long="Ctrl+${herdr_prefix#ctrl+}"
 

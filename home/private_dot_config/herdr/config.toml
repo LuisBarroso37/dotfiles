@@ -20,7 +20,7 @@ onboarding = false
 name = "catppuccin"
 
 [keys]
-prefix = "ctrl+a"
+prefix = "ctrl+b"
 # Agent cycling on alt, not shift: prefix+shift+j/k are herdr's own defaults for
 # swap_pane_down/swap_pane_up, and herdr resolves an explicit-vs-default clash by
 # keeping the explicit binding and silently disabling the default — so binding

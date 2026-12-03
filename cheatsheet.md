@@ -2,9 +2,8 @@
 
 ## tmux
 
-> Prefix is `Ctrl+b` (tmux's default). `Ctrl+a` belongs to **herdr** — tmux
-> deliberately yields it, because herdr has no send-prefix action and a tmux
-> session started inside a herdr pane would otherwise be unreachable.
+> Tmux and herdr both use `Ctrl+b` as the prefix key.
+> If tmux runs inside herdr, press `Ctrl+b` twice before the tmux command key.
 
 ### Splits & Panes
 
@@ -109,7 +108,7 @@ you're done. tmux-resurrect saves periodically; if you remove a session between
 saves, save again with `Ctrl+b Ctrl+s` so it does not reappear on restart.
 
 To open a worktree in herdr, first `wt switch <branch>` in your shell, then use
-herdr's workspace picker (`Ctrl+a w`) or create a workspace from that directory.
+herdr's workspace picker (`Ctrl+b w`) or create a workspace from that directory.
 Herdr's own worktree UI may use a different path convention; avoid managing
 the same checkout's lifecycle with both tools at once. Do not close a herdr
 repo-parent workspace just to tidy up — it also closes linked workspaces.
