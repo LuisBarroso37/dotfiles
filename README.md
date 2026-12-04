@@ -7,6 +7,7 @@ My personal dev environment: terminal, editor, shell, and CLI tools.
 | Tool | Config path | Purpose |
 |------|-------------|---------|
 | [Neovim](https://neovim.io) + [LazyVim](https://lazyvim.org) | `.config/nvim/` | Editor |
+| [SQLFluff](https://sqlfluff.com) | `.sqlfluff` | Default SQL dialect (Postgres) for Neovim formatting and linting |
 | [tmux](https://github.com/tmux/tmux) | `.config/tmux/tmux.conf` | Terminal multiplexer |
 | [sesh](https://github.com/joshmedeski/sesh) | `.config/sesh/sesh.toml` | tmux session manager |
 | [Worktrunk](https://worktrunk.dev) | `.config/worktrunk/config.toml` | Git worktree create/switch/remove |

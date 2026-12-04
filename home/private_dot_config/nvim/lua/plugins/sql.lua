@@ -1,3 +1,5 @@
+-- The dialect comes from sqlfluff itself: a project's .sqlfluff wins, and the
+-- user default in ~/.sqlfluff (home/dot_sqlfluff) is postgres.
 return {
   {
     "stevearc/conform.nvim",
@@ -5,17 +7,8 @@ return {
       formatters = {
         sqlfluff = {
           require_cwd = false,
-          args = { "format", "--dialect=postgres", "-" },
-        },
-      },
-    },
-  },
-  {
-    "mfussenegger/nvim-lint",
-    opts = {
-      linters = {
-        sqlfluff = {
-          args = { "lint", "--dialect=postgres", "--format=json", "-" },
+          -- LazyVim's sql extra hard-codes --dialect=ansi here.
+          args = { "format", "-" },
         },
       },
     },
