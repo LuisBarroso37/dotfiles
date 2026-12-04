@@ -1,8 +1,7 @@
 # Runtime files that tools write next to their tracked config. Listing them here
 # stops `chezmoi add` on a whole directory from copying them into the repo.
-# atuin's TERMINAL.md is its AI context file and can carry machine/work context.
+**/.DS_Store
 .config/atuin/atuin-receipt.json
-.config/atuin/TERMINAL.md
 .config/herdr/*.log
 .config/herdr/*.sock
 .config/herdr/session.json
