@@ -31,12 +31,11 @@ return {
     "neovim/nvim-lspconfig",
     opts = {
       servers = {
-        -- TypeScript / JavaScript. LazyVim's typescript extra enables both of
-        -- these; vtsls has no combined key, and these two are its whole scope.
+        -- TypeScript / JavaScript. LazyVim's vtsls extra enables this for
+        -- typescript and copies the typescript settings to javascript.
         vtsls = {
           settings = {
             typescript = { suggest = { completeFunctionCalls = false } },
-            javascript = { suggest = { completeFunctionCalls = false } },
           },
         },
         -- Go. LazyVim's go extra sets usePlaceholders = true.

@@ -2,8 +2,8 @@ return {
   "nvim-mini/mini.files",
   dependencies = { "nvim-mini/mini.icons" },
   -- No `use_as_default_explorer` override: LazyVim's mini-files extra already
-  -- sets it false, and directory buffers are the snacks explorer's job. mini.files
-  -- is deliberately manual-only, on <leader>fm / <leader>fM.
+  -- sets it false. mini.files is deliberately manual-only, on <leader>fm / <leader>fM.
+  -- Directory buffers are not handled by any explorer (see snacks.lua replace_netrw).
   keys = {
     {
       "<leader>fm",

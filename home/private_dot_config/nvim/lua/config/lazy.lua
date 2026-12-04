@@ -17,11 +17,11 @@ vim.opt.rtp:prepend(lazypath)
 require("lazy").setup({
   spec = {
     { "LazyVim/LazyVim", import = "lazyvim.plugins", opts = { colorscheme = "catppuccin-mocha" } },
-    -- Declare extras in lazyvim.json so :LazyExtras tracks them.
     { "folke/tokyonight.nvim", enabled = false },
     { import = "plugins" },
   },
   install = { colorscheme = { "catppuccin", "habamax" } },
+  rocks = { enabled = false }, -- no plugin needs luarocks; avoids the hererocks error in :checkhealth lazy
   checker = {
     enabled = true,
     notify = false,
