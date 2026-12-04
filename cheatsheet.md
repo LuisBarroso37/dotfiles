@@ -24,6 +24,7 @@
 | Next window | `Ctrl+b n` |
 | Previous window | `Ctrl+b p` |
 | Pick window by number | `Ctrl+b 1–9` |
+| Last window | `Ctrl+b Tab` (stock `Ctrl+b l`; `l` is rebound to pane right) |
 | Rename window | `Ctrl+b ,` |
 | Close window | `Ctrl+b &` |
 
@@ -43,6 +44,34 @@
 >
 > Outside tmux, `s` opens sesh's built-in picker. It works before a tmux
 > server exists; inside tmux, `Ctrl+b T` opens it in a popup.
+
+---
+
+## herdr
+
+> Herdr uses the same `Ctrl+b` prefix as tmux. Press the prefix, release it,
+> then press the key. `Ctrl+b ?` lists every binding.
+
+| Action | Key |
+|--------|-----|
+| New tab | `Ctrl+b c` |
+| Next / previous tab | `Ctrl+b n` / `Ctrl+b p` |
+| Split right / split below | `Ctrl+b v` / `Ctrl+b -` |
+| Move between panes | `Ctrl+b h/j/k/l` |
+| Swap pane with a neighbor | `Ctrl+b H/J/K/L` |
+| Zoom pane | `Ctrl+b z` |
+| Close pane | `Ctrl+b x` |
+| Resize mode | `Ctrl+b r` |
+| Copy mode | `Ctrl+b [` |
+| Workspace picker | `Ctrl+b w` |
+| New workspace | `Ctrl+b N` |
+| Session navigator (goto) | `Ctrl+b g` |
+| Next / previous agent | `Ctrl+b Alt+j` / `Ctrl+b Alt+k` (set in the config) |
+| Toggle sidebar | `Ctrl+b b` |
+| Detach, keep everything running | `Ctrl+b q` |
+
+> Agent cycling uses `Alt`, because `Ctrl+b J/K` swap panes. In navigate mode,
+> `j`/`k` move through workspaces and `Ctrl+j` / `Ctrl+k` move between panes.
 
 ---
 
@@ -118,6 +147,48 @@ ICP-1234-desc` creates a ticket worktree; `sesh connect "$PWD"` gives it a tmux
 session. Use `wt switch` for Git navigation and `Ctrl+b T` to hop between
 already-running terminal sessions. `tmux-continuum` saves and restores sessions
 across restarts (`Ctrl+b Ctrl+s` to save, `Ctrl+b Ctrl+r` to restore).
+
+---
+
+## yazi
+
+> Keys are yazi's defaults. `~` opens the help menu. Hidden files show by
+> default (`show_hidden = true`); `.` toggles them.
+
+| Action | Key |
+|--------|-----|
+| Move | `h/j/k/l` (parent / down / up / enter) |
+| Top of the list | `gg` |
+| Open file | `Enter` or `o` |
+| Select file / visual mode | `Space` / `v` |
+| Yank / cut / paste | `y` / `x` / `p` |
+| Trash / delete permanently | `d` / `D` |
+| Create (end with `/` for a directory) | `a` |
+| Rename | `r` |
+| Toggle hidden files | `.` |
+| Find in the list, next match | `/` then `n` |
+| Filter the list | `f` |
+| Search by name (fd) / by content (rg) | `s` / `S` |
+| Jump via fzf / zoxide | `z` / `Z` |
+| Copy path / filename | `cc` / `cf` |
+| Run a shell command | `;` |
+| New tab in the current directory | `tt` |
+| Quit | `q` |
+
+---
+
+## Atuin
+
+| Action | Key |
+|--------|-----|
+| Open history search | `Ctrl+r` or `Up` |
+| Cycle the filter (global, host, session, directory, workspace) | `Ctrl+r` inside the search |
+| Run the selected command | `Enter` (`enter_accept = true`) |
+| Put it on the prompt to edit | `Tab` |
+
+> Search uses the daemon (`search_mode = "daemon-fuzzy"`). Syntax: `'wild`
+> exact, `^music` prefix, `.mp3$` suffix, `!fire` exclude. The `|` OR
+> operator does not work in this mode.
 
 ---
 
@@ -268,7 +339,7 @@ isn't what you want:
 | Paste the 3rd-most-recent **delete** | `"3p` |
 | Yank to the **system** clipboard | `"+y` (e.g. `"+yy`, or `"+y` over a visual selection) |
 | Paste from the system clipboard | `"+p` |
-| Paste over selection, keep your yank | `<leader>p` (visual) |
+| Paste over selection, keep your yank | `P` (visual) |
 | Delete without saving to a register (black hole) | `<leader>d` |
 | Explicit black-hole delete | `"_d` (e.g. `"_dd`) |
 | Yank current file's relative path to clipboard | `<leader>yp` |
@@ -363,7 +434,7 @@ isn't what you want:
 
 | Action | Key |
 |--------|-----|
-| Command palette | `<leader>:` |
+| Command history | `<leader>:` |
 | Open terminal (root dir / cwd) | `<leader>ft` / `<leader>fT` |
 | Toggle terminal | `Ctrl+/` |
 | Toggle word wrap | `<leader>uw` |
@@ -396,8 +467,11 @@ isn't what you want:
 | Stage / unstage file | `Space` |
 | Stage all files | `a` |
 | Open diff for file | `Enter` |
-| Stage / unstage hunk (in diff) | `Space` |
+| Stage / unstage line or hunk (in diff) | `Space` (`a` toggles hunk mode) |
 | Discard changes to file | `d` |
+| Commit staged changes | `c` |
+| Commit in the git editor | `C` |
+| Amend last commit | `A` |
 
 ### Diff View
 
@@ -408,7 +482,7 @@ isn't what you want:
 | Scroll diff up / down (without focusing it) | `K` / `J` or `Ctrl+u` / `Ctrl+d` |
 | **Focus the diff panel** | `0` |
 | **Zoom** — cycle normal → half → fullscreen | `+` (`_` reverses) |
-| Next / prev hunk | `]` / `[` |
+| Next / prev hunk (diff focused) | `l` / `h` (or `→` / `←`) |
 | Toggle side-by-side ↔ unified | `\|` (cycles delta pagers; `\` reverse) |
 | Open file in Neovim | `e` |
 
@@ -421,11 +495,9 @@ isn't what you want:
 
 | Action | Key |
 |--------|-----|
-| Commit staged changes | `c` |
-| Commit with verbose diff | `C` |
-| Amend last commit | `A` |
+| Amend commit with staged changes | `A` |
 | Reword commit message | `r` |
-| View commit diff | `Enter` on a commit |
+| View the commit's files | `Enter` on a commit |
 | Squash into previous commit | `s` |
 | Drop commit | `d` |
 
