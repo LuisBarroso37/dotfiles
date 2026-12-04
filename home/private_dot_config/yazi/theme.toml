@@ -3,3 +3,11 @@
 [flavor]
 dark  = "catppuccin-mocha"
 light = "catppuccin-mocha"
+
+# The flavor still sets the pre-26.8.15 [help] keys (on, run, footer), which
+# yazi now ignores. These are the current keys, in the flavor's colors.
+[help]
+border  = { fg = "#89b4fa" }
+chord   = { fg = "#94e2d5" }
+action  = { fg = "#f5c2e7" }
+hovered = { reversed = true, bold = true }
