@@ -161,7 +161,7 @@ derived_or_fail() {
 # Note: `diffview` was removed (c582fa7) and added to this list, but
 # `diffview-plus.nvim` (dlyongemallo/diffview-plus.nvim) was subsequently
 # added intentionally (f0d5ab5) as a maintained fork. The token `diffview`
-# matched both and caused a false positive on the cheatsheet and lazy-lock.json.
+# matched both and caused a false positive on the cheatsheet and plugin lockfile.
 # Removed from REMOVED_TOKENS — a diffview variant is back by design.
 REMOVED_TOKENS="pyenv wtclean migrate.sh"
 
@@ -261,11 +261,58 @@ else
   fail "zsh not installed"
 fi
 
-if command -v nvim >/dev/null 2>&1; then
+nvim_pack_specs() {
+  nvim --clean --headless -i NONE -l /dev/stdin "$1" <<'LUA'
+vim.pack.add = function(specs)
+  for _, spec in ipairs(specs) do
+    if type(spec) == 'string' then spec = { src = spec } end
+    local name = spec.name or vim.fs.basename(spec.src):gsub('%.git$', '')
+    io.write(name, ' ', spec.src, '\n')
+  end
+end
+dofile(arg[1])
+LUA
+}
+
+nvim_config="${XDG_CONFIG_HOME:-$HOME/.config}/${NVIM_APPNAME:-nvim}"
+pack_dir="${XDG_DATA_HOME:-$HOME/.local/share}/${NVIM_APPNAME:-nvim}/site/pack/core/opt"
+lock=home/private_dot_config/nvim/nvim-pack-lock.json
+nvim_lock_entries() {
+  jq -er '
+    .plugins | if type == "object" and length > 0 then to_entries[] else error("expected a nonempty plugins object") end
+    | if (.key | test("^[^/[:space:]]+$") and . != "." and . != "..")
+         and (.value.rev | test("^[0-9a-f]{40}$"))
+         and (.value.src | test("^https://[^[:space:]]+$")) then "\(.key) \(.value.src) \(.value.rev)"
+      else error("invalid plugin name, source, or revision") end
+  ' "$1"
+}
+
+nvim_pack_ready() (
+  local specs entries name src installed
+  [ -f "$nvim_config/lua/config/pack.lua" ] || return 1
+  specs="$(nvim_pack_specs "$nvim_config/lua/config/pack.lua")" || return 1
+  entries="$(nvim_lock_entries "$nvim_config/nvim-pack-lock.json" 2>/dev/null)" || return 1
+  [ "$(LC_ALL=C sort <<<"$specs")" = "$(cut -d ' ' -f 1,2 <<<"$entries" | LC_ALL=C sort)" ] || return 1
+  while read -r name src; do
+    [ -n "$src" ] && [ -e "$pack_dir/$name/.git" ] || return 1
+  done <<<"$specs"
+  # vim.pack repairs the lockfile if it sees extra or incomplete checkouts.
+  cd "$pack_dir" || return 1
+  shopt -s dotglob nullglob
+  installed=(*)
+  [ "$(printf '%s\n' "${installed[@]}" | LC_ALL=C sort)" = "$(cut -d ' ' -f 1 <<<"$specs" | LC_ALL=C sort)" ]
+)
+
+if ! command -v nvim >/dev/null 2>&1; then
+  fail "nvim not installed"
+elif ! nvim_pack_ready; then
+  skip "nvim startup probes" "open Neovim first and sync its plugins with the lockfile"
+else
+  if [ "$OFFLINE" -eq 1 ]; then export NVIM_OFFLINE_CHECK=1; fi
   # Headless first, always. It cannot see plugin errors gated on UIEnter, but it
   # exits reliably and catches the common regression: a Lua error or a bad plugin
   # spec on the eager path.
-  nv_out="$(nvim --headless "+qa" 2>&1)"
+  nv_out="$(nvim --headless -i NONE "+qa" 2>&1)"
   nv_hrc=$?
   if [ "$nv_hrc" -ne 0 ]; then
     fail "nvim --headless +qa exited $nv_hrc"
@@ -317,7 +364,7 @@ LUA
     # branch below and grepped an empty file: a clean "nvim loads without errors"
     # for a probe that never started. An unexpected status is now a failure, not a
     # pass.
-    nv_cmd=(nvim -S "$probe")
+    nv_cmd=(nvim -S "$probe" -i NONE)
     [ -n "$TIMEOUT_BIN" ] && nv_cmd=("$TIMEOUT_BIN" -k 5 60 "${nv_cmd[@]}")
     in_pty "${nv_cmd[@]}" >/dev/null 2>&1
     nv_rc=$?
@@ -346,8 +393,7 @@ LUA
     pkill -9 -f "nvim -S $probe" 2>/dev/null || true
     rmdir "$probe_dir"
   fi
-else
-  fail "nvim not installed"
+  if [ "$OFFLINE" -eq 1 ]; then unset NVIM_OFFLINE_CHECK; fi
 fi
 
 if command -v tmux >/dev/null 2>&1; then
@@ -844,27 +890,39 @@ else
   done <<<"$sub_out"
 fi
 
-# lazy-lock.json is the pin for every Neovim plugin, but nothing makes the
-# installed plugins match it: a `chezmoi apply` that rolls the lockfile back
-# leaves newer plugins on disk, and `chezmoi status` is still clean. Then this
-# machine runs code that a fresh install would not get.
-lock=home/private_dot_config/nvim/lazy-lock.json
-lazy_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy"
-if [ ! -f "$lock" ] || [ ! -d "$lazy_dir" ] || ! command -v jq >/dev/null 2>&1; then
-  skip "Neovim plugins match lazy-lock.json" "needs jq, the lockfile and installed plugins"
+# Applying the lockfile does not move already installed plugins to its revisions.
+if [ ! -f "$lock" ]; then
+  fail "missing Neovim lockfile: $lock"
+elif ! command -v jq >/dev/null 2>&1; then
+  skip "Neovim lockfile integrity" "needs jq"
+elif ! lock_entries="$(nvim_lock_entries "$lock" 2>&1)"; then
+  fail "invalid Neovim lockfile: $lock"
+  detail "$lock_entries"
+elif ! declared="$(nvim_pack_specs home/private_dot_config/nvim/lua/config/pack.lua)"; then
+  fail "could not read the declared Neovim plugins"
+elif [ "$(LC_ALL=C sort <<<"$declared")" != "$(cut -d ' ' -f 1,2 <<<"$lock_entries" | LC_ALL=C sort)" ]; then
+  fail "Neovim plugin names or sources differ between pack.lua and nvim-pack-lock.json"
+elif [ ! -d "$pack_dir" ]; then
+  skip "Neovim plugins match nvim-pack-lock.json" "needs installed plugins"
 else
-  lock_drift=""; n_lock=0
-  while read -r name commit; do
-    # Disabled plugins stay in the lockfile but lazy.nvim never installs them.
-    [ -d "$lazy_dir/$name/.git" ] || continue
+  lock_drift=""; missing_plugins=""; n_lock=0
+  while read -r name _ commit; do
+    if [ ! -e "$pack_dir/$name/.git" ]; then
+      missing_plugins="$missing_plugins $name"
+      continue
+    fi
     n_lock=$((n_lock + 1))
-    [ "$(git -C "$lazy_dir/$name" rev-parse HEAD 2>/dev/null)" = "$commit" ] || lock_drift="$lock_drift $name"
-  done < <(jq -r 'to_entries[] | "\(.key) \(.value.commit)"' "$lock")
+    [ "$(git -C "$pack_dir/$name" rev-parse HEAD 2>/dev/null)" = "$commit" ] || lock_drift="$lock_drift $name"
+  done <<<"$lock_entries"
+  if [ -n "$missing_plugins" ]; then
+    warn "Neovim plugins are missing:$missing_plugins"
+    detail "open Neovim to install them"
+  fi
   if [ -n "$lock_drift" ]; then
-    warn "installed Neovim plugins differ from lazy-lock.json:$lock_drift"
-    detail "fix: :Lazy restore (go back to the pins) or :Lazy update, then chezmoi re-add the lockfile"
-  else
-    ok "all $n_lock installed Neovim plugins are at their lazy-lock.json commit"
+    warn "installed Neovim plugins differ from nvim-pack-lock.json:$lock_drift"
+    detail "apply the lockfile, restart Neovim, then run :lua vim.pack.update(nil, { target = 'lockfile' }) and :write"
+  elif [ -z "$missing_plugins" ]; then
+    ok "all $n_lock installed Neovim plugins match nvim-pack-lock.json"
   fi
 fi
 

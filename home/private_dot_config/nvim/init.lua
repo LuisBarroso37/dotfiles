@@ -1,2 +1,8 @@
--- bootstrap lazy.nvim, LazyVim and your plugins
-require("config.lazy")
+require("config.options")
+require("config.pack")
+require("config.editor")
+require("config.ui")
+require("config.git")
+require("config.lsp")
+require("config.formatting")
+require("config.keymaps")

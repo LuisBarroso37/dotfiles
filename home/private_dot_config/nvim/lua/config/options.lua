@@ -1,8 +1,40 @@
--- Both native smooth scrolling and snacks.scroll interfere with <C-d>zz / <C-u>zz centering.
-vim.opt.smoothscroll = false
-
--- LazyVim disables built-in SQL completion, so its arrow-key maps must also be disabled.
+vim.g.mapleader = " "
+vim.g.maplocalleader = "\\"
+vim.g.loaded_netrwPlugin = 1
+vim.g.markdown_recommended_style = 0
 vim.g.omni_sql_no_default_maps = true
+
+local opt = vim.opt
+opt.clipboard = vim.env.SSH_CONNECTION and "" or "unnamedplus"
+opt.cmdheight = 0
+opt.completeopt = "menu,menuone,noselect"
+opt.confirm = true
+opt.cursorline = true
+opt.expandtab = true
+opt.fillchars:append({ eob = " " })
+opt.foldlevel = 99
+opt.grepprg = "rg --vimgrep"
+opt.ignorecase = true
+opt.laststatus = 3
+opt.linebreak = true
+opt.number = true
+opt.pumheight = 10
+opt.relativenumber = true
+opt.scrolloff = 4
+opt.sessionoptions = { "buffers", "curdir", "tabpages", "winsize", "help", "globals", "skiprtp", "folds" }
+opt.shiftwidth = 2
+opt.showmode = false
+opt.signcolumn = "yes"
+opt.smartcase = true
+opt.smartindent = true
+opt.splitbelow = true
+opt.splitright = true
+opt.tabstop = 2
+opt.termguicolors = true
+opt.timeoutlen = 300
+opt.undofile = true
+opt.updatetime = 200
+opt.wrap = false
 
 -- Keep project-specific configuration in local files. Neovim requires trust before loading them.
 vim.o.exrc = true

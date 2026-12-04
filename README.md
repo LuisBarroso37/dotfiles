@@ -6,7 +6,7 @@ My personal dev environment: terminal, editor, shell, and CLI tools.
 
 | Tool | Config path | Purpose |
 |------|-------------|---------|
-| [Neovim](https://neovim.io) + [LazyVim](https://lazyvim.org) | `.config/nvim/` | Editor |
+| [Neovim](https://neovim.io) 0.12+ | `.config/nvim/` | Editor |
 | [SQLFluff](https://sqlfluff.com) | `.sqlfluff` | Default SQL dialect (Postgres) for Neovim formatting and linting |
 | [tmux](https://github.com/tmux/tmux) | `.config/tmux/tmux.conf` | Terminal multiplexer |
 | [sesh](https://github.com/joshmedeski/sesh) | `.config/sesh/sesh.toml` | tmux session manager |
@@ -132,6 +132,10 @@ These are the commands you use most. Each one works from any directory.
 | Pull the latest commits and deploy them | `chezmoi update` |
 | Check the whole machine against the repo | `~/.local/share/chezmoi/check.sh` |
 
+Use Worktrunk (`wt`) to create, switch, and remove Git worktrees. Use `sesh`
+for tmux sessions. Open a Herdr workspace from the worktree directory. See the
+[worktree commands](cheatsheet.md#git-worktrees-worktrunk--sesh).
+
 ### Change a config and push it
 
 ```sh
@@ -146,23 +150,31 @@ exit
 Without `chezmoi cd`, use `chezmoi git -- add -A`, `chezmoi git -- commit -m "..."`
 and `chezmoi git -- push`.
 
-### Keep a change that a tool made
+### Update Neovim plugins
 
-Some tools write their own configuration. For example, `:Lazy update` in Neovim
-rewrites `lazy-lock.json`, and `ya pkg` rewrites the yazi `package.toml`. These
-writes change the copy in `~`, not the repo. To keep them, run:
+In Neovim, run `:lua vim.pack.update()`. Review the proposed updates. Run
+`:write` in the update buffer to install them and save their revisions to
+`nvim-pack-lock.json`. Restart Neovim before you save the new lockfile to chezmoi.
+If Neovim reports a local patch error, restore the previous lockfile or update the patch.
+If `nvim-treesitter` changed, run `:TSUpdate` to update its parsers.
+
+To copy the new lockfile into the chezmoi repository, run:
 
 ```sh
-chezmoi diff        # read the change first
-chezmoi re-add      # copy every changed file back into the repo
-chezmoi git -- add -A
+chezmoi diff ~/.config/nvim/nvim-pack-lock.json
+chezmoi re-add ~/.config/nvim/nvim-pack-lock.json
+chezmoi git -- add home/private_dot_config/nvim/nvim-pack-lock.json
 chezmoi git -- commit -m "Update Neovim plugin versions"
 chezmoi git -- push
 ```
 
-`chezmoi diff` shows the change in reverse, because it shows what `apply` will
-do to `~`. If you do not want to keep the change, run `chezmoi apply` to put
-the repo version back.
+`chezmoi diff` shows what `apply` will change in your home directory. If you
+want to undo the plugin update before `re-add`, run
+`chezmoi apply ~/.config/nvim/nvim-pack-lock.json`. Follow the plugin sync
+steps in [Updating an existing machine](#updating-an-existing-machine).
+
+If `ya pkg` changes the Yazi package list, use
+`chezmoi re-add ~/.config/yazi/package.toml` to copy that change into the repository.
 
 ### Add a new tool
 
@@ -282,11 +294,25 @@ workGitGroup = "company/projects"
 
 Without this value, work repositories use your personal Git identity after the update.
 
+Before you apply this configuration, make sure that `nvim --version` reports 0.12 or later.
+If Neovim is older or missing, run the installer for your operating system first.
+The installer applies the configuration only after Neovim meets this requirement.
+
 To get configuration changes that you pushed from another machine, run:
 
 ```sh
 chezmoi update
 ```
+
+If the update or rollback removes plugins, remove their old copies after you restart Neovim.
+Run `:lua vim.pack.del({ 'plugin-name' })` for each removed plugin.
+Replace `plugin-name` with the name from the previous lockfile.
+Neovim can add an installed copy back to the lockfile at startup.
+
+If the update changes `nvim-pack-lock.json`, restart Neovim if you did not do so yet. Run
+`:lua vim.pack.update(nil, { target = 'lockfile' })` to match the installed plugins to the lockfile.
+Run `:write` in the update buffer to apply the changes. If `nvim-treesitter` changed,
+restart Neovim and run `:TSUpdate`.
 
 If the new commits also add a tool, run the install script again. It installs
 missing packages and applies the configuration:
@@ -314,13 +340,72 @@ The tracked `~/.zshrc` only activates mise. The versions live in an untracked
 mise use -g node@lts go@latest java@corretto-25
 ```
 
-## Notes
+## Neovim
 
-Neovim is set up for JS, TS and web work (`vtsls`, ESLint LSP, and `prettier`
-through conform). Each piece starts only if the project has a configuration
-for it, so nothing runs on machines without JS projects. Settings that belong
-to one codebase, for example LSP heap sizes or per-repo lint autocmds, go in
-that repo's own `.nvim.lua`. Neovim loads that file through `vim.o.exrc`.
+This repository has a standalone Lua configuration for Neovim 0.12 or later.
+Neovim uses its built-in `vim.pack` to install plugins.
+The lockfile, `nvim-pack-lock.json`, records the exact plugin revisions.
+
+Start `nvim` without a file or run `nvim .` to open the Snacks dashboard.
+Press `:` to open the command line in a centered window. Bufferline shows open
+files as tabs above the editor.
+Press `Space e` to browse the project with `mini.files`. Press `Space fm` to
+browse from the current file. MiniFiles moves deleted files into `mini.files/trash`
+under `:echo stdpath('data')`. Each deletion gets its own recovery directory.
+Markdown shows its source by default. Press
+`Space um` to toggle rendering. See the [Neovim keybindings](cheatsheet.md#neovim)
+for the other shortcuts.
+
+### Shortcuts removed or changed
+
+| Previous shortcut | Current behavior or replacement |
+|-------------------|---------------------------------|
+| `Space l` for the Lazy plugin manager | Run `:lua vim.pack.update()` to update plugins. |
+| `Space cp` for Markdown preview in a browser | Browser preview is gone. Use `Space um` to render Markdown inside Neovim. |
+| `Space D` for Dadbod | The database browser and its commands are gone. SQL formatting and linting still use SQLFluff. |
+| `Space snl`, `Space snh`, `Space sna`, `Space snd`, `Space snt` for Noice | Use `:messages` to review Neovim messages. |
+| `Shift+Enter` on the command line, `Ctrl+f` and `Ctrl+b` to scroll Noice views | Noice displays the command line without these bindings. |
+| `Space xx` and `Space xX` for Trouble diagnostics | The same keys open Neovim lists for all diagnostics or the current buffer. |
+| `Space cs`, `Space cS`, `Space xL`, `Space xQ`, `Space xt`, `Space xT` for other Trouble views | Use `gr` for references, `:lopen` or `:copen` for lists, and `Space st` for TODO comments. `[q` and `]q` now move through the quickfix list only. |
+| `Shift+h`, `Shift+l`, `Space bp`, `Space bP`, `Space bl`, `Space br`, `Space bj` for Bufferline | Use `Ctrl+h` and `Ctrl+l` to cycle buffers or `Space ,` to pick one. Buffer pinning is gone. |
+| `[B` and `]B` to reorder buffers in Bufferline | These keys now jump to the first and last buffers. |
+| `Space dr` for Rust debugging | The debug shortcut is gone. `Space cR` still opens Rust code actions. |
+| `Space e`, `Space fe`, `Space E`, and `Space fE` for the Snacks explorer | The same keys open `mini.files` at the project root or working directory. |
+
+### First launch
+
+Install Node.js with npm, Go, Python with `venv`, and a C compiler before you open Neovim.
+Mason uses these tools to install language servers and command-line tools.
+Neovim installs the plugin revisions from the lockfile on the first launch.
+If a plugin download fails, quit Neovim. Move any incomplete plugin directory
+out of `~/.local/share/nvim/site/pack/core/opt` before you retry.
+If you use `XDG_DATA_HOME` or `NVIM_APPNAME`, use `:echo stdpath('data')` to find the data directory.
+Run `chezmoi apply ~/.config/nvim/nvim-pack-lock.json` to restore the recorded revisions.
+Open Neovim and install the command-line tools with:
+
+```vim
+:MasonInstall tree-sitter-cli stylua shfmt goimports gofumpt golangci-lint hadolint markdownlint-cli2 markdown-toc sqlfluff
+```
+
+Restart Neovim to start the language parser installation. If you opened a file
+before its parser finished installing, reopen the file.
+Rust uses `rust-analyzer` from your `PATH`. Terraform uses `terraform` from your `PATH`.
+Fish formatting uses `fish_indent` from your `PATH`.
+
+### Project tools
+
+Neovim uses `vtsls` for JavaScript and TypeScript. On save, Neovim runs ESLint
+fixes first if the ESLint server is active for the file. Prettier runs only if
+it is available and the file has project configuration for it.
+
+SQLFluff uses the SQL dialect for the edited file, even if Neovim starts outside
+its project. The default dialect in `~/.sqlfluff` is PostgreSQL.
+
+Put project-specific Neovim configuration in the repository's `.nvim.lua`.
+Open that file and run `:trust` if you trust its code. Restart Neovim from the
+project directory to load it.
+
+## Notes
 
 On macOS, the [sesh Raycast extension](https://www.raycast.com/joshmedeski/sesh)
 can switch to running tmux sessions from outside Ghostty. It uses the same

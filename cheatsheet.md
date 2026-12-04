@@ -192,9 +192,9 @@ across restarts (`Ctrl+b Ctrl+s` to save, `Ctrl+b Ctrl+r` to restore).
 
 ---
 
-## LazyVim / Neovim
+## Neovim
 
-> `<leader>` is `Space` in LazyVim.
+> `<leader>` is `Space`.
 
 ### Movement
 
@@ -230,15 +230,14 @@ across restarts (`Ctrl+b Ctrl+s` to save, `Ctrl+b Ctrl+r` to restore).
 
 | Action | Key |
 |--------|-----|
-| Open file explorer tree (snacks, root dir) | `<leader>e` |
-| Same, rooted at the cwd instead of the root dir (they differ in a monorepo) | `<leader>E` |
-| mini.files browser (current file) | `<leader>fm` |
-| mini.files browser (cwd) | `<leader>fM` |
+| Toggle mini.files at the project root | `<leader>e` or `<leader>fe` |
+| Toggle mini.files at the working directory | `<leader>E`, `<leader>fE`, or `<leader>fM` |
+| Toggle mini.files at the current file | `<leader>fm` |
 | Find file (fuzzy) | `<leader><space>` or `<leader>ff` |
 | Recent files | `<leader>fr` |
 | Switch between open buffers | `<leader>,` |
-| Next / prev buffer | `]b` / `[b` |
-| Close current buffer | `<leader>bd` |
+| Next / prev buffer | `Ctrl+l` / `Ctrl+h` or `]b` / `[b` |
+| Close current buffer. Open the dashboard after the last buffer closes. | `<leader>bd` |
 | Close other buffers | `<leader>bo` |
 
 ### Search & Replace
@@ -391,11 +390,13 @@ isn't what you want:
 | Hover docs / type info / possible values | `K` |
 | Signature help | `gK` |
 | Show diagnostic error popup (red squiggly) | `<leader>cd` |
-| All diagnostics | `<leader>xx` |
+| All diagnostics in the quickfix list | `<leader>xx` |
+| Current buffer diagnostics in the location list | `<leader>xX` |
 | Close any popup / float | `q` or `Escape` |
-| Code actions (e.g. add import for symbol under cursor) | `<leader>ca` |
+| Code actions for the cursor or selected text | `<leader>ca` |
 | Rename symbol | `<leader>cr` |
 | Format file | `<leader>cf` |
+| Format embedded code | `<leader>cF` |
 
 ### Splits & Windows
 
@@ -403,7 +404,8 @@ isn't what you want:
 |--------|-----|
 | Split horizontally | `<leader>-` |
 | Split vertically | `<leader>\|` |
-| Move between splits | `Ctrl+h/j/k/l` |
+| Move left / right between splits | `Ctrl+w h` / `Ctrl+w l` |
+| Move down / up between splits | `Ctrl+j` / `Ctrl+k` |
 | Close split | `<leader>wd` |
 | Close all splits except current | `<leader>wo` |
 | Equalize splits | `<leader>w=` |
@@ -412,7 +414,7 @@ isn't what you want:
 
 | Action | Key |
 |--------|-----|
-| Open Lazygit | `<leader>gg` |
+| Open Lazygit for the current file's repository | `<leader>gg` |
 | Diff current file (hunks) | `<leader>gd` |
 | **Review branch vs main** (tracked, pre-push) | `<leader>gr` |
 | Uncommitted changes, incl. untracked (pre-commit) | `<leader>gv` |
@@ -425,6 +427,7 @@ isn't what you want:
 | Git file history picker (snacks) | `<leader>gf` |
 | Toggle deleted lines inline (gitsigns) | `<leader>gtd` |
 | Toggle word diff (gitsigns) | `<leader>gtw` |
+| Stage or reset the hunk or selected lines | `<leader>ghs` / `<leader>ghr` |
 
 > Diffview mappings (`gr` / `gv` / `gV` / `gH` / `gL` / `gA`) open in their own
 > tab — see the **Diffview** section below for navigating inside it.
@@ -436,9 +439,9 @@ isn't what you want:
 |--------|-----|
 | Command history | `<leader>:` |
 | Open terminal (root dir / cwd) | `<leader>ft` / `<leader>fT` |
-| Toggle terminal | `Ctrl+/` |
+| Focus the project terminal or hide the current Snacks terminal | `Ctrl+/` |
 | Toggle word wrap | `<leader>uw` |
-| Toggle rendered markdown (render-markdown) | `<leader>um` |
+| Toggle Markdown rendering (off by default) | `<leader>um` |
 | Save | `:w` or `Ctrl+S` (works in normal, insert, visual) |
 | Quit | `:q` |
 | Save & quit | `:wq` |
@@ -447,7 +450,7 @@ isn't what you want:
 
 ## Lazygit
 
-> Open from LazyVim with `<leader>gg`. Press `?` inside any panel for full keybinding help.
+> Open from Neovim with `<leader>gg`. Press `?` inside any panel for full keybinding help.
 
 ### Navigation
 

@@ -455,12 +455,12 @@ gh_release_install() {
 # ---------------------------------------------------------------------------
 # 2c. Minimum versions
 # ---------------------------------------------------------------------------
-# Minimum versions required to load these configurations: LazyVim needs Neovim 0.11.2,
+# Minimum versions required to load these configurations: vim.pack needs Neovim 0.12,
 # and .zshrc's fzf --zsh integration needs fzf 0.48. atuin/config.toml's daemon-fuzzy
 # with autostart needs 18.24.6 (older builds reject the key or hang on shell exit).
 min_version() {
   case "$1" in
-    neovim) echo "0.11.2" ;;
+    neovim) echo "0.12.0" ;;
     fzf)    echo "0.48.0" ;;
     atuin)  echo "18.24.6" ;;
     *)      : ;;
@@ -551,9 +551,13 @@ install_tool() {
   elif { echo "### GitHub releases: $tool"; gh_release_install "$tool"; } >>"$LOG" 2>&1 && tool_ok "$tool"; then
     echo "✓ $(gh_release_repo "$tool") (GitHub release → ~/.local/bin)"
   else
-    echo "✗ not available"
-    # Let verify_install assign severity. Optional missing tools must not become fatal here.
-    # Ghostty and font failures need separate accounting because its binary loops omit them.
+    if [ -n "$floor" ] && have_tool "$tool" && ! tool_ok "$tool"; then
+      echo "✗ $(tool_version "$tool" || echo 'installed version') is older than the required $floor"
+      FAILED_PKGS+=" $tool"
+    else
+      echo "✗ not available"
+    fi
+    # Let verify_install assign severity when the binary is absent.
     MISSING+=("$tool")
   fi
 }
@@ -678,7 +682,7 @@ hint() {
     lazygit)   echo "go install github.com/jesseduffield/lazygit@latest   (or GitHub releases)" ;;
     git-delta) echo "cargo install git-delta   (or GitHub releases: dandavison/delta)" ;;
     gh)        echo "GitHub's repo: https://github.com/cli/cli/blob/trunk/docs/install_linux.md" ;;
-    neovim)    echo "REQUIRED >= 0.11.2 by nvim/lazy-lock.json — GitHub releases (neovim/neovim)" ;;
+    neovim)    echo "REQUIRED >= 0.12.0 for vim.pack — GitHub releases (neovim/neovim)" ;;
     # Same story: .zshrc sources `fzf --zsh` (0.48+) and sets --color=selected-bg
     # (0.42+); Ubuntu 22.04's 0.29 makes every fzf call in the shell fail.
     fzf)       echo "REQUIRED >= 0.48 by .zshrc's 'fzf --zsh' — GitHub releases: junegunn/fzf" ;;
@@ -689,9 +693,7 @@ hint() {
     poppler)   echo "yazi PDF previews only" ;;
     imagemagick) echo "yazi HEIC/AVIF/JXL previews only" ;;
     ffmpeg)    echo "yazi video previews only" ;;
-    # Not an nvim linter: no lang.sh extra is enabled in nvim/lazyvim.json and
-    # nothing under nvim/lua/ references it. It is used directly on these install
-    # scripts, and check.sh runs it over them at severity >= warning.
+    # check.sh uses shellcheck to lint the install scripts.
     shellcheck) echo "used to lint these install scripts (and by check.sh) — not needed at runtime" ;;
     # Wayland and X11 halves of the same job. One of the two is enough; which one
     # depends on the session, so neither is individually required.
