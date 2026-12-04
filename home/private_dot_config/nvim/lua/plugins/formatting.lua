@@ -30,12 +30,11 @@ local PRETTIER_CONFIGS = {
   "prettier.config.cts",
 }
 
--- vim.fs.root above only matches those exact filenames, but prettier also
--- reads config from a "prettier" key inside package.json — a repo
--- using only that form has no file matching PRETTIER_CONFIGS, so the gate
--- below fell through and prettier never ran. Walk through all ancestor
--- package.json files: a nested package without a prettier key does not prevent
--- Prettier from finding one in the monorepo root.
+-- vim.fs.root in the condition below only matches the exact filenames in
+-- PRETTIER_CONFIGS, but prettier also reads config from a "prettier" key inside
+-- package.json. Walk through all ancestor package.json files: a nested package
+-- without a prettier key does not prevent Prettier from finding one in the
+-- monorepo root.
 local function package_json_has_prettier_key(filename)
   local packages = vim.fs.find("package.json", { path = vim.fs.dirname(filename), upward = true, limit = math.huge })
   for _, pkg in ipairs(packages) do
@@ -70,8 +69,7 @@ return {
         css = { "prettier" },
         scss = { "prettier" },
         yaml = { "prettier" },
-        markdown = { "prettier" },
-        terraform = { "terraform_fmt" },
+        -- markdown and terraform come from LazyVim's extras (prettier is already first for markdown).
         -- NOTE: prettier only normalises json whitespace. The eslint LSP does not
         -- attach to json filetypes, so any eslint autofix a project wants on JSON
         -- (e.g. jsonc/sort-keys for i18n files) has to be its own autocmd in that
