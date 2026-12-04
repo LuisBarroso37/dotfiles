@@ -4,11 +4,17 @@ return {
     "dlyongemallo/diffview-plus.nvim",
     cmd = {
       "DiffviewOpen",
-      "DiffviewClose",
-      "DiffviewToggleFiles",
-      "DiffviewFocusFiles",
-      "DiffviewRefresh",
+      "DiffviewToggle",
+      "DiffviewDiffFiles",
+      "DiffviewMergeFiles",
+      "DiffviewDiffDirs",
       "DiffviewFileHistory",
+      "DiffviewClose",
+      "DiffviewWorktreeOverview",
+      "DiffviewFocusFiles",
+      "DiffviewToggleFiles",
+      "DiffviewRefresh",
+      "DiffviewLog",
     },
     -- The conflicting <leader>gL mapping is overridden in config/keymaps.lua.
     keys = {
@@ -35,7 +41,7 @@ return {
       { "<leader>gH", "<cmd>DiffviewFileHistory --follow %<cr>", desc = "History: file (follow renames)" },
       {
         "<leader>gH",
-        "<Esc><cmd>'<,'>DiffviewFileHistory --follow<cr>",
+        "<Esc><cmd>'<,'>DiffviewFileHistory<cr>",
         mode = "v",
         desc = "History: selected range",
       },
