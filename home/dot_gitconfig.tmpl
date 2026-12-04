@@ -9,3 +9,21 @@
 [includeIf "hasconfig:remote.*.url:git@{{ $host }}:**/**"]
 	path = ~/.gitconfig-work
 {{- end }}
+[diff]
+	algorithm = histogram
+[branch]
+	sort = -committerdate
+[help]
+	autocorrect = prompt
+[column]
+	branch = auto
+[fetch]
+	prune = true
+[status]
+	showStash = true
+[tag]
+	sort = version:refname
+[alias]
+	staged = diff --cached
+	recent = log --oneline --graph --decorate -15
+	root = rev-parse --show-toplevel
