@@ -1,8 +1,11 @@
 [user]
 	name = LuisBarroso37
 	email = 58770446+LuisBarroso37@users.noreply.github.com
-{{- with get . "workGitHost" }}
+{{- $host := get . "workGitHost" }}
+{{- if and $host (get . "workEmail") }}
 
-[includeIf "hasconfig:remote.*.url:git@{{ . }}:**/**"]
+[includeIf "hasconfig:remote.*.url:git@{{ $host }}:*"]
+	path = ~/.gitconfig-work
+[includeIf "hasconfig:remote.*.url:git@{{ $host }}:**/**"]
 	path = ~/.gitconfig-work
 {{- end }}

@@ -1,6 +1,6 @@
-{{- /* Rendered only when chezmoi init got a work email. An empty result means chezmoi creates no file. */ -}}
+{{- /* Chezmoi removes this file when the work email is empty. */ -}}
 {{- if get . "workEmail" -}}
 [user]
 	name = Luis Barroso
-	email = {{ .workEmail }}
+	email = {{ .workEmail | quote }}
 {{ end -}}
