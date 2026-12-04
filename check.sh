@@ -357,9 +357,10 @@ if command -v tmux >/dev/null 2>&1; then
   # A throwaway socket (-L) so this cannot touch live sessions. Never use
   # source-file against the default socket here.
   tmux_out="$(tmux -f "$DOTFILES/home/private_dot_config/tmux/tmux.conf" -L dotfiles_check \
-    start-server \; kill-server 2>&1)" || true
-  if [ -n "$tmux_out" ]; then
-    fail "tmux.conf produced messages on load"
+    start-server \; kill-server 2>&1)"
+  tmux_rc=$?
+  if [ "$tmux_rc" -ne 0 ] || [ -n "$tmux_out" ]; then
+    fail "tmux.conf produced messages on load (exit $tmux_rc)"
     printf '%s\n' "$tmux_out" | head -20 | sed 's/^/      /'
   else
     ok "tmux.conf parses clean ($(tmux -V))"
@@ -392,6 +393,113 @@ elif derived_or_fail "chezmoi managed file list" "$managed"; then
   else
     ok "all $(printf '%s\n' "$managed" | grep -c .) managed files match the repo"
   fi
+fi
+
+# A change that only exists in this clone is lost with the machine, and a fresh
+# install never gets it. Warnings: mid-edit runs are normal.
+dirty="$(git status --porcelain 2>/dev/null)"
+if [ -n "$dirty" ]; then
+  warn "repo has uncommitted changes in $(printf '%s\n' "$dirty" | grep -c .) path(s)"
+else
+  ok "repo working tree is clean"
+fi
+if ahead="$(git rev-list --count '@{u}..HEAD' 2>/dev/null)"; then
+  if [ "$ahead" -gt 0 ]; then warn "$ahead commit(s) not pushed"; else ok "every commit is pushed"; fi
+else
+  skip "unpushed commits" "branch has no upstream"
+fi
+
+# ---------------------------------------------------------------------------
+# C10 — Fresh-install rehearsal
+# ---------------------------------------------------------------------------
+# C3 renders the templates with THIS machine's data. A new machine bootstraps
+# without a terminal, so .chezmoi.toml.tmpl leaves the work data empty, and no
+# other check runs that path. This does a real install into a throwaway folder,
+# with its own config, state and cache so the live chezmoi state is untouched,
+# then makes every config file it wrote go through a parser or the tool's own
+# validator. Scripts are excluded: they change the machine, not files.
+
+criterion "C10 — fresh-install rehearsal"
+
+# 0 = parses, 125 = no parser on this machine, anything else = broken.
+parse_ok() {
+  case "$1" in
+    *.json)  command -v jq >/dev/null || return 125; jq empty "$1" ;;
+    # dcp.jsonc only has whole-line comments; strip them and it is plain JSON.
+    *.jsonc) command -v jq >/dev/null || return 125; sed 's,^[[:space:]]*//.*,,' "$1" | jq empty ;;
+    *.toml)  python3 -c 'import tomllib' 2>/dev/null || return 125
+             python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$1" ;;
+    *.yml|*.yaml) command -v ruby >/dev/null || return 125; ruby -ryaml -e 'YAML.load_file(ARGV[0])' "$1" ;;
+  esac
+}
+
+if ! command -v chezmoi >/dev/null 2>&1; then
+  skip "fresh-install rehearsal" "chezmoi not installed"
+else
+  fresh="$(mktemp -d)"
+  mkdir "$fresh/home"
+  cz=(chezmoi --source "$DOTFILES" --destination "$fresh/home" --config "$fresh/chezmoi.toml"
+      --persistent-state "$fresh/state.boltdb" --cache "$fresh/cache" --no-tty)
+  if ! fresh_out="$("${cz[@]}" init </dev/null 2>&1 && "${cz[@]}" apply --exclude scripts </dev/null 2>&1)"; then
+    fail "fresh install with empty work data failed"
+    printf '%s\n' "$fresh_out" | head -10 | sed 's/^/      /'
+  else
+    ok "fresh install with empty work data wrote $(find "$fresh/home" -type f | grep -c .) files"
+
+    unparsed=""; unchecked=""; n_parsed=0
+    while IFS= read -r f; do
+      parse_ok "$f" >/dev/null 2>&1
+      case $? in
+        0) n_parsed=$((n_parsed + 1)) ;;
+        125) unchecked="$unchecked ${f#"$fresh/home/"}" ;;
+        *) unparsed="$unparsed ${f#"$fresh/home/"}" ;;
+      esac
+    done < <(find "$fresh/home" -type f \( -name '*.json' -o -name '*.jsonc' -o -name '*.toml' -o -name '*.yml' -o -name '*.yaml' \))
+    if [ -n "$unparsed" ]; then
+      fail "config files that do not parse:$unparsed"
+    else
+      ok "all $n_parsed JSON/TOML/YAML config files parse"
+    fi
+    [ -n "$unchecked" ] && skip "parse$unchecked" "no parser (jq, python3 ≥ 3.11, ruby)"
+
+    # Parsing proves the syntax. Only the tool itself knows its keys, and a
+    # misspelled key is silently ignored at runtime, so ask the tools that can say.
+    g_conf="$fresh/home/.config/ghostty/config"
+    if command -v ghostty >/dev/null 2>&1 && [ -f "$g_conf" ]; then
+      if g_out="$(ghostty +validate-config --config-file="$g_conf" 2>&1)"; then
+        ok "ghostty accepts its config"
+      else
+        fail "ghostty rejects its config"
+        printf '%s\n' "${g_out//$fresh\/home\//}" | head -10 | sed 's/^/      /'
+      fi
+    else
+      skip "ghostty config validation" "ghostty not on PATH"
+    fi
+    # starship exits 0 on an unknown key and only warns on stderr.
+    s_conf="$fresh/home/.config/starship.toml"
+    if command -v starship >/dev/null 2>&1 && [ -f "$s_conf" ]; then
+      s_out="$(STARSHIP_CONFIG="$s_conf" starship print-config 2>&1 >/dev/null)"
+      if [ -z "$s_out" ]; then
+        ok "starship accepts its config"
+      else
+        fail "starship warns about its config"
+        printf '%s\n' "$s_out" | head -10 | sed 's/^/      /'
+      fi
+    else
+      skip "starship config validation" "starship not on PATH"
+    fi
+    if command -v herdr >/dev/null 2>&1 && [ -f "$fresh/home/.config/herdr/config.toml" ]; then
+      if h_out="$(XDG_CONFIG_HOME="$fresh/home/.config" herdr config check 2>&1)"; then
+        ok "herdr accepts its config"
+      else
+        fail "herdr rejects its config"
+        printf '%s\n' "$h_out" | head -10 | sed 's/^/      /'
+      fi
+    else
+      skip "herdr config validation" "herdr not on PATH"
+    fi
+  fi
+  rm -rf "$fresh"
 fi
 
 # ---------------------------------------------------------------------------
@@ -473,6 +581,8 @@ fi
 # files, so it is a recurrence worth gating rather than a one-off typo.
 herdr_prefix="$(sed -n 's/^[[:space:]]*prefix[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' \
   home/private_dot_config/herdr/config.toml 2>/dev/null | head -1)"
+# herdr's documented default prefix is ctrl+b, so a config without one uses it.
+[ -f home/private_dot_config/herdr/config.toml ] && herdr_prefix="${herdr_prefix:-ctrl+b}"
 if [ "$herdr_prefix" = "ctrl+b" ]; then
   skip "prefix attribution" "tmux and herdr share Ctrl+b"
 elif [ -n "$herdr_prefix" ] && [ -f home/private_dot_config/tmux/tmux.conf ]; then
@@ -559,17 +669,46 @@ for f in install.sh install.common.sh install.linux.sh; do
     bash -n "$f" 2>&1 | sed 's/^/      /'
   fi
 done
-if [ -f home/dot_zshrc ] && command -v zsh >/dev/null 2>&1; then
-  zsh -n home/dot_zshrc 2>/dev/null && ok "zsh -n home/dot_zshrc" || fail "zsh -n home/dot_zshrc"
+if command -v zsh >/dev/null 2>&1; then
+  for f in home/dot_zshenv home/dot_zprofile home/dot_zshrc; do
+    [ -f "$f" ] || continue
+    if zsh -n "$f" 2>/dev/null; then ok "zsh -n $f"; else fail "zsh -n $f"; zsh -n "$f" 2>&1 | sed 's/^/      /'; fi
+  done
+fi
+
+# Only files that exist — naming a missing file makes shellcheck emit an error
+# about the file itself, which then reads as "the repo has lint findings".
+sc_files=""
+for f in install.sh install.common.sh install.linux.sh check.sh; do
+  [ -f "$f" ] && sc_files="$sc_files $f"
+done
+
+# chezmoi scripts are templates, so they can only be checked once rendered.
+# Rendered with this machine's data, the same text `chezmoi apply` runs. A
+# script that renders empty is skipped by chezmoi on this OS, so it is here too.
+rendered_dir="$(mktemp -d)"
+if command -v chezmoi >/dev/null 2>&1; then
+  for t in home/.chezmoiscripts/*.tmpl; do
+    [ -f "$t" ] || continue
+    r="$rendered_dir/$(basename "${t%.tmpl}")"
+    if ! chezmoi --source "$DOTFILES" execute-template <"$t" >"$r" 2>&1; then
+      fail "cannot render $t"
+      sed 's/^/      /' "$r" | head -5
+      continue
+    fi
+    if ! grep -q '[^[:space:]]' "$r"; then
+      skip "sh -n $t" "renders empty on this OS"
+    elif sh -n "$r" 2>/dev/null; then
+      ok "sh -n $t (rendered)"
+      sc_files="$sc_files $r"
+    else
+      fail "sh -n $t (rendered)"
+      sh -n "$r" 2>&1 | sed 's/^/      /'
+    fi
+  done
 fi
 
 if command -v shellcheck >/dev/null 2>&1; then
-  # Only files that exist — naming a missing file makes shellcheck emit an error
-  # about the file itself, which then reads as "the repo has lint findings".
-  sc_files=""
-  for f in install.sh install.common.sh install.linux.sh check.sh; do
-    [ -f "$f" ] && sc_files="$sc_files $f"
-  done
   # shellcheck disable=SC2086  # deliberate word splitting of the file list
   sc_out="$(shellcheck -x -S warning $sc_files 2>&1)" || true
   if [ -n "$sc_out" ]; then
@@ -581,6 +720,7 @@ if command -v shellcheck >/dev/null 2>&1; then
 else
   skip "shellcheck" "not installed"
 fi
+rm -rf "$rendered_dir"
 
 # ---------------------------------------------------------------------------
 # C9 — No secrets, no tracked machine state
@@ -611,6 +751,34 @@ else
   ok "no credential-shaped strings in tracked files"
 fi
 
+# The repo is public, so the work email and the work folder (named after the
+# client) live only in chezmoi's local data, filled in by .chezmoi.toml.tmpl.
+# Assert that none of them, nor the employer name from the email's domain
+# (which also covers its other TLDs), leaked into a tracked file.
+if ! command -v chezmoi >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+  skip "work data leak" "needs chezmoi and jq"
+else
+  leak_tokens="$(chezmoi --source "$DOTFILES" data --format json 2>/dev/null | jq -r '
+    (.workEmail // ""), ((.workEmail // "") | split("@")[1] // "" | split(".")[0] // ""),
+    ((.workDir // "") | rtrimstr("/") | split("/")[-1] // "")' | grep -v '^$' || true)"
+  if [ -z "$leak_tokens" ]; then
+    skip "work data leak" "no work data in this machine's chezmoi config"
+  else
+    leaks=""
+    while IFS= read -r tok; do
+      leaks="$leaks$(git grep -n -i -F -- "$tok" -- ':!check.sh' 2>/dev/null || true)
+"
+    done <<<"$leak_tokens"
+    leaks="$(printf '%s' "$leaks" | grep -v '^$' || true)"
+    if [ -n "$leaks" ]; then
+      fail "work data from the local chezmoi config appears in tracked files:"
+      printf '%s\n' "$leaks" | head -5 | sed 's/^/      /'
+    else
+      ok "no work email, employer name or work folder name in tracked files"
+    fi
+  fi
+fi
+
 # ---------------------------------------------------------------------------
 # C7 — Pin integrity (not pin recency)
 # ---------------------------------------------------------------------------
@@ -631,6 +799,30 @@ else
       *)  ok "submodule at recorded commit: $(printf '%s' "$line" | awk '{print $2}')" ;;
     esac
   done <<<"$sub_out"
+fi
+
+# lazy-lock.json is the pin for every Neovim plugin, but nothing makes the
+# installed plugins match it: a `chezmoi apply` that rolls the lockfile back
+# leaves newer plugins on disk, and `chezmoi status` is still clean. Then this
+# machine runs code that a fresh install would not get.
+lock=home/private_dot_config/nvim/lazy-lock.json
+lazy_dir="${XDG_DATA_HOME:-$HOME/.local/share}/nvim/lazy"
+if [ ! -f "$lock" ] || [ ! -d "$lazy_dir" ] || ! command -v jq >/dev/null 2>&1; then
+  skip "Neovim plugins match lazy-lock.json" "needs jq, the lockfile and installed plugins"
+else
+  lock_drift=""; n_lock=0
+  while read -r name commit; do
+    # Disabled plugins stay in the lockfile but lazy.nvim never installs them.
+    [ -d "$lazy_dir/$name/.git" ] || continue
+    n_lock=$((n_lock + 1))
+    [ "$(git -C "$lazy_dir/$name" rev-parse HEAD 2>/dev/null)" = "$commit" ] || lock_drift="$lock_drift $name"
+  done < <(jq -r 'to_entries[] | "\(.key) \(.value.commit)"' "$lock")
+  if [ -n "$lock_drift" ]; then
+    warn "installed Neovim plugins differ from lazy-lock.json:$lock_drift"
+    detail "fix: :Lazy restore (go back to the pins) or :Lazy update, then chezmoi re-add the lockfile"
+  else
+    ok "all $n_lock installed Neovim plugins are at their lazy-lock.json commit"
+  fi
 fi
 
 if [ "$OFFLINE" -eq 1 ]; then
