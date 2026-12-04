@@ -23,4 +23,6 @@ typeset -U path PATH fpath FPATH manpath MANPATH
 export SHELL_SESSIONS_DISABLE=1
 
 # Ryuk cannot clean up resources with rootless Podman on macOS.
-export TESTCONTAINERS_RYUK_DISABLED=true
+if [[ $OSTYPE == darwin* ]]; then
+  export TESTCONTAINERS_RYUK_DISABLED=true
+fi

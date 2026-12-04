@@ -8,7 +8,7 @@
 #
 # Rather than shadowing the stock xterm-256color entry (which would change
 # behaviour for every terminal on the machine), this is a separate entry that
-# zsh switches to only inside a herdr pane. Compile with:
+# zsh uses only for local Neovim inside a herdr pane. Compile with:
 #   tic -x -o ~/.terminfo terminfo/xterm-256color-undercurl.terminfo
 # The escape sequences are copied verbatim from ghostty's own terminfo entry.
 xterm-256color-undercurl|xterm-256color with undercurl and coloured underlines,

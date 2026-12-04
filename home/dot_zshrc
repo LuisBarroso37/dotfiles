@@ -1,20 +1,22 @@
 # PATH lives in .zprofile for login shells. mise is activated here for prompts.
 
-# Herdr panes use xterm-256color, which lacks the undercurl capabilities their
-# emulator supports. Select our compiled variant only inside herdr.
+# Use the local terminfo entry for Neovim in herdr. Keep TERM portable for SSH.
 if [[ -n "$HERDR_PANE_ID$HERDR_WORKSPACE_ID" && "$TERM" == "xterm-256color" ]] \
   && infocmp xterm-256color-undercurl &>/dev/null; then
-  export TERM=xterm-256color-undercurl
+  nvim() { TERM=xterm-256color-undercurl command nvim "$@"; }
 fi
 
 # Refresh the completion dump once daily, then use compinit's fast path.
 autoload -Uz compinit
-if () { setopt localoptions extended_glob
-        [[ -n ${ZDOTDIR:-$HOME}/.zcompdump(#qN.mh+24) ]] }; then
+_zcompdump=${ZDOTDIR:-$HOME}/.zcompdump
+if [[ ! -s $_zcompdump ]] || () { setopt localoptions extended_glob
+                                 [[ -n $_zcompdump(#qN.mh+24) ]] }; then
+  rm -f -- "$_zcompdump" "$_zcompdump.zwc"
   compinit -i
 else
   compinit -C
 fi
+unset _zcompdump
 export CARAPACE_BRIDGES='zsh,bash'
 zstyle ':completion:*' format $'\e[2;37mCompleting %d\e[m'
 command -v carapace &>/dev/null && source <(carapace _carapace)
@@ -51,7 +53,7 @@ command -v atuin &>/dev/null && eval "$(atuin init zsh)"
 # Worktrunk owns Git worktrees, including path selection, cleanup, and branch
 # deletion. Source its directory-switching wrapper after compinit so completions
 # work; `wt switch` can then change this shell's current directory.
-command -v wt &>/dev/null && eval "$(wt config shell init zsh)"
+if command -v wt >/dev/null 2>&1; then eval "$(command wt config shell init zsh)"; fi
 
 command -v mise &>/dev/null && eval "$(mise activate zsh)"
 
