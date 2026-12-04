@@ -4,7 +4,9 @@
 .config/atuin/atuin-receipt.json
 .config/herdr/*.log
 .config/herdr/*.sock
+.config/herdr/*.sock.agent
 .config/herdr/session.json
+.config/herdr/session-snapshots
 .config/herdr/.plugins.lock
 .config/worktrunk/approvals.toml
 
@@ -16,6 +18,8 @@
 .config/opencode/package-lock.json
 .config/opencode/bun.lock
 .config/opencode/.gitignore
+# The DCP plugin recreates this with only its $schema line when it is missing.
+.config/opencode/dcp.jsonc
 # Trellis generates its plugin with an absolute path to its helper.
 .config/opencode/plugins
 # These skills carry client material, so they stay on the work machine only.

@@ -277,17 +277,14 @@ if command -v nvim >/dev/null 2>&1; then
     ok "nvim --headless +qa is silent (eager path clean)"
   fi
 
-  # The pty probe is the only way to see UIEnter/VeryLazy-gated plugin errors,
-  # but it is opt-in and needs a timeout binary, for a reason worth writing down:
-  # with its output redirected it blocks indefinitely (nvim waiting on a modal
-  # prompt the deferred timer never gets to service), and killing the `script`
-  # parent orphans the nvim child. A gate that leaves stray editors behind is
-  # not a gate. So: run it only when it can be bounded, and say so when skipped
-  # rather than letting the silence read as coverage.
+  # The pty probe is the only way to see UIEnter/VeryLazy-gated plugin errors.
+  # It needs a timeout binary: with its output redirected it can block
+  # indefinitely (nvim waiting on a modal prompt the deferred timer never gets
+  # to service), and killing the `script` parent orphans the nvim child. So it
+  # runs only when it can be bounded, and says so when skipped rather than
+  # letting the silence read as coverage.
   if [ "$QUICK" -eq 1 ]; then
     skip "nvim plugin-load probe" "--quick"
-  elif [ "${CHECK_NVIM_PTY:-0}" != "1" ]; then
-    skip "nvim plugin-load probe (UIEnter-gated errors)" "set CHECK_NVIM_PTY=1 to enable"
   elif [ -z "$TIMEOUT_BIN" ]; then
     skip "nvim plugin-load probe" "needs timeout(1) or gtimeout — brew install coreutils"
   else
@@ -315,7 +312,7 @@ LUA
     export NVIM_PROBE_OUT="$out"
     # Timeout INSIDE the pty, for the same reason as C2's zsh probe: timeout(1) is
     # an external binary and cannot execve a shell function, so wrapping `in_pty`
-    # in it died with 127 rather than running anything. This path is opt-in, so it
+    # in it died with 127 rather than running anything. This path was opt-in, so it
     # outlived the C2 fix — and 127 is not 124, so it fell through to the success
     # branch below and grepped an empty file: a clean "nvim loads without errors"
     # for a probe that never started. An unexpected status is now a failure, not a
@@ -392,6 +389,25 @@ elif derived_or_fail "chezmoi managed file list" "$managed"; then
     printf '%s\n' "$drift" | head -20 | sed 's/^/      /'
   else
     ok "all $(printf '%s\n' "$managed" | grep -c .) managed files match the repo"
+  fi
+
+  # The reverse direction: a file added next to tracked config (a new Neovim
+  # plugin spec, say) works here and is missing on every fresh install. Only the
+  # ~/.config folders chezmoi manages are scanned, since the home folder itself
+  # is full of unrelated files. Runtime files belong in home/.chezmoiignore.
+  cfg_dirs=()
+  while IFS= read -r d; do cfg_dirs+=("$d"); done < <(chezmoi --source "$DOTFILES" managed \
+    --include dirs --path-style absolute | grep -E "^$HOME/\.config/[^/]+$")
+  if [ "${#cfg_dirs[@]}" -eq 0 ]; then
+    fail "no managed ~/.config folders found to scan for unmanaged files"
+  elif ! stray="$(chezmoi --source "$DOTFILES" unmanaged --path-style absolute "${cfg_dirs[@]}" 2>&1)"; then
+    fail "chezmoi unmanaged failed"
+    printf '%s\n' "$stray" | head -10 | sed 's/^/      /'
+  elif [ -n "$stray" ]; then
+    fail "untracked files in managed config folders (chezmoi add them, or list them in home/.chezmoiignore)"
+    printf '%s\n' "$stray" | head -20 | sed 's/^/      /'
+  else
+    ok "no untracked files in the ${#cfg_dirs[@]} managed ~/.config folders"
   fi
 fi
 
@@ -710,8 +726,8 @@ if command -v shellcheck >/dev/null 2>&1; then
   # shellcheck disable=SC2086  # deliberate word splitting of the file list
   sc_out="$(shellcheck -x -S warning $sc_files 2>&1)" || true
   if [ -n "$sc_out" ]; then
-    warn "shellcheck (severity ≥ warning): $(printf '%s\n' "$sc_out" | grep -c '^In ' || true) location(s) — run with -v to see them"
-    [ "$VERBOSE" -eq 1 ] && printf '%s\n' "$sc_out" | sed 's/^/      /'
+    fail "shellcheck (severity ≥ warning): $(printf '%s\n' "$sc_out" | grep -c '^In ' || true) location(s)"
+    printf '%s\n' "$sc_out" | head -40 | sed 's/^/      /'
   else
     ok "shellcheck clean at severity ≥ warning ($(printf '%s' "$sc_files" | wc -w | tr -d ' ') files)"
   fi
