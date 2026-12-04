@@ -29,7 +29,7 @@ My personal dev environment: terminal, editor, shell, and CLI tools.
 | [carapace](https://carapace.sh) | none | Multi-shell completion engine |
 | [mise](https://mise.jdx.dev) | `~/.config/mise/config.toml` (untracked) | Runtime version manager |
 | [herdr](https://herdr.dev) | `.config/herdr/config.toml` | Agent workspace multiplexer |
-| [jq](https://jqlang.github.io/jq/) | none | JSON processor |
+| [jq](https://jqlang.github.io/jq/) | none | Reads release metadata and parses JSON in `check.sh` |
 
 Every config path is relative to `~`.
 
@@ -57,7 +57,7 @@ The repo root holds what chezmoi does not deploy:
 
 - `install.sh`, `install.linux.sh` and `install.common.sh` install the tools and run `chezmoi apply`.
 - `check.sh` checks that the machine matches the repo.
-- `terminfo/` holds an `xterm-256color` variant with undercurl support for herdr panes. The installer compiles it into `~/.terminfo` with `tic`.
+- `terminfo/` holds an `xterm-256color` variant with undercurl support. The installer compiles it into `~/.terminfo` with `tic`. Zsh uses it for local Neovim in herdr panes.
 - `cheatsheet.md` lists keybindings and commands for the tools.
 
 `home/.chezmoiignore` lists runtime files that tools write next to their
@@ -107,7 +107,7 @@ If `pam-reattach` is installed in `/opt/homebrew` (Apple Silicon), the script
 also adds it, so Touch ID works inside tmux. `sudo` loads this module as root,
 so the script copies it to the root-owned `/usr/local/lib/pam` and uses that
 copy, not the Homebrew file that your user can change. `install.sh` installs
-`pam-reattach`. If you install or upgrade it later, run `chezmoi apply` again.
+`pam-reattach` when Homebrew uses `/opt/homebrew`. If you install or upgrade it later, run `chezmoi apply` again.
 
 Text replacements and Raycast settings are not in the repo. iCloud syncs the
 text replacements, and Raycast uses its own export or cloud sync.
@@ -201,11 +201,14 @@ user. Do not use sudo, because the script asks for it when it needs it:
 ~/.local/share/chezmoi/install.linux.sh
 ```
 
+Linux requires Git 2.36 or later for the shared Git configuration. If your
+distribution ships an older version, install a newer Git before you run the script.
+
 Both scripts install every tool above, including chezmoi, and run
 `chezmoi apply`. If a file already exists where chezmoi deploys one, the
-installer moves it to `~/.dotfiles-backup/<date>/` first. The scripts also
-install mise with no language runtimes pinned, set up the tmux and sesh
-plugins, compile the terminfo entry, and finish with a verification pass.
+installer moves it to `~/.dotfiles-backup/<date>/` first. Chezmoi creates
+`~/.config/sesh.local.toml` if it is missing and keeps any existing sessions.
+The scripts also install mise, set up the tmux plugins, and compile the terminfo entry.
 
 `install.common.sh` holds the steps that both scripts share. An optional
 untracked `install.local.sh` next to them can hold per-machine toolchains.
@@ -230,8 +233,8 @@ picks the identity:
 it, for example `git clone git@github-personal:LuisBarroso37/dotfiles.git`.
 
 The work host, the work email and the work folder stay out of this public
-repo. The install script runs `chezmoi init`, which asks for them once and
-saves them in `~/.config/chezmoi/chezmoi.toml`:
+repo. On first setup, the install script runs `chezmoi init`. Chezmoi asks
+for the work details and saves them in `~/.config/chezmoi/chezmoi.toml`:
 
 - The work host is the host in your work remotes, for example `gitlab.com`. If you leave it empty, chezmoi adds no work rule to `~/.gitconfig` and `~/.ssh/config`.
 - If you leave the work email empty, chezmoi creates no `~/.gitconfig-work`.
@@ -241,8 +244,8 @@ If the work account is on GitHub too, enter `github.com` as the work host. The
 work key and identity then serve every `git@github.com:` remote. Personal repos
 must use the `github-personal` alias, or they get the work identity.
 
-chezmoi asks only in a terminal, so a non-interactive install gets no work
-configuration.
+Chezmoi asks only in a terminal, so a non-interactive first install gets no
+work configuration. Rerunning the installer keeps the existing chezmoi configuration.
 
 To set or change the work details later, run:
 
@@ -274,8 +277,8 @@ missing packages and applies the configuration:
 chezmoi update && ~/.local/share/chezmoi/install.sh      # or install.linux.sh
 ```
 
-On macOS, `brew install` does not upgrade installed formulae. To upgrade the
-tools, run `brew update && brew upgrade`. To include casks that update
+On macOS, `brew install` can upgrade an outdated formula that the installer lists.
+To upgrade all installed tools, run `brew update && brew upgrade`. To include casks that update
 themselves, run `brew upgrade --cask --greedy`. Then run
 `~/.local/share/chezmoi/check.sh` to check the result.
 

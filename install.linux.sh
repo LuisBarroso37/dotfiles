@@ -15,16 +15,13 @@ set -euo pipefail
 # image named above, finishing with every verification check passing — not merely
 # eyeballed against a package index. Arch additionally runs on real hardware.
 #
-# Two honest limits on that claim. The derivatives listed in each row are inferred
-# from sharing the parent's package manager and repos; only the named image was
-# actually tested. And a container exercises no GUI, so ghostty and the Nerd Font
-# are confirmed to *install* but never to render.
+# Only the named images were tested. Container runs skip Ghostty and the Nerd Font.
 #
 # zypper, xbps and apk are unsupported. Alpine also needs musl-specific release selection.
 #
 # Try native packages, then AUR on Arch, then GitHub releases into ~/.local/bin.
 # Release downloads use upstream checksums when available and replace unusably old packages.
-# Report missing tools with manual recipes. mise also has its own installer fallback.
+# Report missing tools with manual recipes.
 # Shared setup and verification live in install.common.sh.
 #
 # Re-running this script is safe: every step is idempotent.
@@ -52,7 +49,7 @@ UNVERIFIED=()  # GitHub-release downloads no upstream checksum covered → also 
 # Use a token when available to raise GitHub's API limit from 60 to 5000 requests/hour.
 GH_API_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 if [ -z "$GH_API_TOKEN" ] && command -v gh >/dev/null 2>&1; then
-  GH_API_TOKEN="$(gh auth token 2>/dev/null || true)"
+  GH_API_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
 fi
 # Reject characters that cannot be safely interpolated into curl's quoted header.
 case "$GH_API_TOKEN" in
@@ -77,7 +74,7 @@ gh_api_get() {
 
 # Put release downloads on PATH for this run, not only future zsh sessions.
 mkdir -p "$HOME/.local/bin"
-case ":$PATH:" in *":$HOME/.local/bin:"*) : ;; *) PATH="$HOME/.local/bin:$PATH" ;; esac
+case "$PATH" in "$HOME/.local/bin"|"$HOME/.local/bin:"*) : ;; *) PATH="$HOME/.local/bin${PATH:+:$PATH}" ;; esac
 export PATH
 
 SUDO=""
@@ -130,10 +127,6 @@ pkg_name() { # map a tool to this PM's package name (differences are the excepti
     fd)          case "$PM" in apt|dnf) echo "fd-find" ;; *) echo "fd" ;; esac ;;
     # Arch ships GitHub's CLI as github-cli, not gh.
     gh)          case "$PM" in pacman) echo "github-cli" ;; *) echo "gh" ;; esac ;;
-    # dnf: `7zip` is in RPM Fusion (nonfree) on Fedora, NOT in standard repos or
-    # EPEL. Without RPM Fusion enabled, dnf install 7zip fails and falls through
-    # to gh_release_install (sevenzip has no gh_release_repo entry, so it ends
-    # up in MISSING with the hint "yazi archive previews only" — correct outcome).
     # apt keeps p7zip-full which on Debian 13+ pulls 7zip transitionally.
     sevenzip)    case "$PM" in apt) echo "p7zip-full" ;; *) echo "7zip" ;; esac ;;
     poppler)     case "$PM" in pacman) echo "poppler" ;; *) echo "poppler-utils" ;; esac ;;
@@ -141,7 +134,8 @@ pkg_name() { # map a tool to this PM's package name (differences are the excepti
     shellcheck)  case "$PM" in dnf) echo "ShellCheck" ;; *) echo "shellcheck" ;; esac ;;
     # Fedora names its packaged build ffmpeg-free, not ffmpeg.
     ffmpeg)      case "$PM" in dnf) echo "ffmpeg-free" ;; *) echo "ffmpeg" ;; esac ;;
-    # apt needs ncurses-bin for tic and ncurses-term for tmux's default tmux-256color entry.
+    # ncurses-bin provides tic. ncurses-term covers older apt releases that need
+    # it for tmux-256color.
     ncurses)     case "$PM" in apt) echo "ncurses-bin ncurses-term" ;; *) echo "ncurses" ;; esac ;;
     *)           echo "$1" ;;
   esac
@@ -183,6 +177,28 @@ case "$PM" in
            || echo "!! EPEL setup failed — EPEL packages may not install (see $LOG)" >&2; } ;;
   *)      : ;;  # pacman: no refresh, since -Sy without -u is a partial upgrade
 esac
+
+# Git 2.36 introduced the remote URL rules used by the work identity. It also
+# supports the shared zdiff3 merge setting. Check before installing other tools.
+if ! command -v git >/dev/null 2>&1; then
+  pm_install git >>"$LOG" 2>&1 || true
+fi
+git_version="$(git --version 2>/dev/null)" || git_version=""
+if ! [[ $git_version =~ ^git\ version\ ([0-9]+)\.([0-9]+) ]] \
+   || ! (( BASH_REMATCH[1] > 2 || (BASH_REMATCH[1] == 2 && BASH_REMATCH[2] >= 36) )); then
+  echo "!! Git 2.36 or later is required; found ${git_version:-no working Git}." >&2
+  echo "   Install a newer Git for your distribution and re-run. Package log: $LOG" >&2
+  exit 1
+fi
+
+# jq reads the release API's asset URLs and digests. check.sh also uses it.
+if ! have_tool jq; then
+  pm_install jq >>"$LOG" 2>&1 || true
+fi
+if ! have_tool jq; then
+  echo "!! Could not install jq. Install it and re-run. Package log: $LOG" >&2
+  exit 1
+fi
 
 # ---------------------------------------------------------------------------
 # 2. AUR helper (Arch only)
@@ -241,7 +257,7 @@ gh_release_repo() {
     ripgrep)   echo "BurntSushi/ripgrep" ;;
     bat)       echo "sharkdp/bat" ;;
     fd)        echo "sharkdp/fd" ;;
-    jq)        echo "jqlang/jq" ;;
+    mise)      echo "jdx/mise" ;;
     gh)        echo "cli/cli" ;;
     worktrunk) echo "max-sixty/worktrunk" ;;
     shellcheck) echo "koalaman/shellcheck" ;;
@@ -268,7 +284,8 @@ gh_release_bins() {
 # that would rot at the next upstream rename.
 gh_release_install() {
   local tool="$1" repo urls url arch_pat tmp f b c rc=1
-  local asset sums_url want root
+  local asset digest sums_url want root stage dest unverified=""
+  local -a files=()
   repo="$(gh_release_repo "$tool")" || return 1
   command -v curl >/dev/null 2>&1 || return 1
 
@@ -289,11 +306,7 @@ gh_release_install() {
     *)       return 1 ;;
   esac
 
-  # Use grep because jq can be an installation target. Treat no matches as empty.
-  urls="$(printf '%s' "$body" \
-          | grep -o '"browser_download_url": *"[^"]*"' \
-          | sed 's/.*"\(https[^"]*\)"/\1/')" || urls=""
-  [ -n "$urls" ] || return 1
+  urls="$(jq -er '.assets[].browser_download_url' <<< "$body")" || return 1
 
   # Select portable clients, excluding installers, metadata, Android, AppImages and server/updater helpers.
   _pick() {
@@ -304,7 +317,7 @@ gh_release_install() {
       | grep -Eiv 'android' \
       | grep -Ei "$arch_pat" \
       | grep -Ei "$1" \
-      | head -1
+      | sed -n '1p'
   }
   # Prefer glibc, then static musl, then assets without a libc label.
   # Explicit target triples cover ARM assets. Treat the first missing match as empty.
@@ -315,39 +328,43 @@ gh_release_install() {
   [ -n "$url" ] || return 1
   asset="${url##*/}"
 
-  # Find the checksum published alongside the asset we picked. _pick throws these
-  # away on purpose — we never want to *install* a .sha256 — so search the raw
-  # asset list instead: a per-asset sum first (neovim, cargo-dist projects), then
-  # a release-wide manifest (fzf's fzf_<ver>_checksums.txt, SHA256SUMS, …).
+  digest="$(jq -r --arg url "$url" \
+    '.assets[] | select(.browser_download_url == $url) | .digest // empty' <<< "$body")" || return 1
+  want=""
   sums_url=""
-  for c in "$url.sha256" "$url.sha256sum" "$url.sha256.txt"; do
-    if printf '%s\n' "$urls" | grep -Fxq "$c"; then sums_url="$c"; break; fi
-  done
-  if [ -z "$sums_url" ]; then
-    # Missing checksum manifests are allowed, but reported below.
-    sums_url="$(printf '%s\n' "$urls" \
-      | grep -Ei '(checksums?|sha256sums?|sha256\.sum)[^/]*$' \
-      | grep -Eiv '\.(sig|asc|pem)$' \
-      | head -1)" || sums_url=""
-  fi
+  case "$digest" in
+    sha256:*)
+      want="${digest#sha256:}"
+      if ! [[ $want =~ ^[[:xdigit:]]{64}$ ]]; then
+        echo "!! $tool: invalid SHA-256 digest for $asset" >&2
+        return 1
+      fi ;;
+    *)
+      # Older assets may only have a per-file checksum or a release manifest.
+      for c in "$url.sha256" "$url.sha256sum" "$url.sha256.txt"; do
+        if grep -Fxq -- "$c" <<< "$urls"; then sums_url="$c"; break; fi
+      done
+      if [ -z "$sums_url" ]; then
+        sums_url="$(printf '%s\n' "$urls" \
+          | grep -Ei '(checksums?|sha256sums?|sha256\.sum)[^/]*$' \
+          | grep -Eiv '\.(sig|asc|pem|json)$' \
+          | sed -n '1p')" || sums_url=""
+      fi ;;
+  esac
 
-  tmp="$(mktemp -d)" || return 1
+  tmp="$(mktemp -d "$HOME/.local/bin/.dotfiles-release.XXXXXX")" || return 1
   if ! curl -fsSL -o "$tmp/asset" "$url"; then
     rm -rf "$tmp"
     return 1
   fi
 
   # Reject checksum mismatches. If verification is unavailable, install and report UNVERIFIED.
-  if [ -z "$sums_url" ]; then
-    UNVERIFIED+=("$tool — $repo publishes no checksum for $asset")
-  elif ! command -v sha256sum >/dev/null 2>&1; then
-    UNVERIFIED+=("$tool — sha256sum is not installed, could not check $asset")
-  elif ! curl -fsSL -o "$tmp/sums" "$sums_url"; then
-    UNVERIFIED+=("$tool — could not download ${sums_url##*/} for $asset")
-  else
+  if [ -z "$want" ] && [ -n "$sums_url" ]; then
     # Two shapes in the wild: a bare hash on its own (per-asset .sha256 files) or
     # "<hash>  <filename>" lines covering the whole release.
-    if [ "$(wc -w < "$tmp/sums")" -le 1 ]; then
+    if ! curl -fsSL -o "$tmp/sums" "$sums_url"; then
+      unverified="could not download ${sums_url##*/} for $asset"
+    elif [ "$(wc -w < "$tmp/sums")" -le 1 ]; then
       want="$(tr -d '[:space:]' < "$tmp/sums")"
     else
       # Match the exact filename field, stripping binary-mode markers and directory prefixes.
@@ -355,69 +372,83 @@ gh_release_install() {
         '{ n = $NF; sub(/^\*/, "", n); sub(/.*\//, "", n); if (n == a) { print $1; exit } }' \
         "$tmp/sums")"
     fi
-    if [ -z "$want" ]; then
-      UNVERIFIED+=("$tool — ${sums_url##*/} has no entry for $asset")
-    else
-      # Re-point the sum at our local filename so sha256sum -c does the compare
-      # (and the hex parsing) rather than a hand-rolled string equality test.
-      printf '%s  asset\n' "$want" > "$tmp/expect"
-      if ! ( cd "$tmp" && sha256sum -c --status expect ); then
-        echo "!! $tool: sha256 MISMATCH on $asset — refusing to install" >&2
-        rm -rf "$tmp"
-        return 1
-      fi
-    fi
   fi
 
-  case "$url" in
-    *.tar.gz|*.tgz) tar -xzf "$tmp/asset" -C "$tmp" 2>/dev/null ;;
-    *.tar.xz)       tar -xJf "$tmp/asset" -C "$tmp" 2>/dev/null ;;
-    *.tar.bz2)      tar -xjf "$tmp/asset" -C "$tmp" 2>/dev/null ;;
-    *.zip)
-      # Report a missing extractor instead of hiding the failure in redirected output.
-      if ! command -v unzip >/dev/null 2>&1; then
-        echo "!! $tool: cannot extract $asset — unzip is not installed" >&2
-        rm -rf "$tmp"
-        return 1
-      fi
-      unzip -oq "$tmp/asset" -d "$tmp" ;;
-    *)              mv "$tmp/asset" "$tmp/$(bin_name "$tool")" ;;  # bare binary
-  esac
+  if [ -z "$want" ]; then
+    unverified="${unverified:-no checksum found for $asset}"
+  elif ! command -v sha256sum >/dev/null 2>&1; then
+    unverified="sha256sum is not installed, could not check $asset"
+  elif ! ( cd "$tmp" && printf '%s  asset\n' "$want" | sha256sum -c --status ); then
+    echo "!! $tool: sha256 MISMATCH on $asset — refusing to install" >&2
+    rm -rf "$tmp"
+    return 1
+  fi
+
+  if ! (
+    case "$url" in
+      *.tar.gz|*.tgz) tar -xzf "$tmp/asset" -C "$tmp" ;;
+      *.tar.xz)       tar -xJf "$tmp/asset" -C "$tmp" ;;
+      *.tar.bz2)      tar -xjf "$tmp/asset" -C "$tmp" ;;
+      *.zip)          unzip -oq "$tmp/asset" -d "$tmp" ;;
+      *)              mv "$tmp/asset" "$tmp/$(bin_name "$tool")" ;;  # bare binary
+    esac
+  ); then
+    echo "!! $tool: could not extract $asset" >&2
+    rm -rf "$tmp"
+    return 1
+  fi
 
   if [ "$tool" = neovim ]; then
     # Keep Neovim's whole tree, since bin/nvim locates its runtime relative to itself.
     f="$(find "$tmp" -type f -path '*/bin/nvim' -print -quit 2>/dev/null)" || f=""
-    if [ -n "$f" ]; then
+    if [ -n "$f" ] && mkdir -p "$HOME/.local/opt" \
+       && stage="$(mktemp -d "$HOME/.local/opt/.nvim.XXXXXX")"; then
       root="$(dirname "$(dirname "$f")")"
-      mkdir -p "$HOME/.local/opt"
-      # Copy across filesystems before replacing the working editor. Rename within ~/.local/opt.
-      # Clear stale staging to avoid nested copies. Report success only after linking completes.
-      rm -rf "$HOME/.local/opt/nvim.new"
-      if cp -r "$root" "$HOME/.local/opt/nvim.new" \
-         && rm -rf "$HOME/.local/opt/nvim" \
-         && mv "$HOME/.local/opt/nvim.new" "$HOME/.local/opt/nvim" \
-         && ln -sfn "$HOME/.local/opt/nvim/bin/nvim" "$HOME/.local/bin/nvim"
-      then
-        rc=0
-        rm -rf "$root"
+      dest="$HOME/.local/opt/nvim"
+      # Keep the old tree until both the replacement and its link are in place.
+      if cp -R "$root" "$stage/tree" && ln -s "$dest/bin/nvim" "$tmp/nvim-link" \
+         && { { [ ! -e "$dest" ] && [ ! -L "$dest" ]; } || mv -T -- "$dest" "$stage/previous"; }; then
+        if mv -T -- "$stage/tree" "$dest"; then
+          if mv -fT -- "$tmp/nvim-link" "$HOME/.local/bin/nvim"; then
+            rc=0
+          else
+            mv -T -- "$dest" "$stage/tree" || true
+          fi
+        fi
+      fi
+      if [ "$rc" -ne 0 ] && { [ -e "$stage/previous" ] || [ -L "$stage/previous" ]; } \
+         && ! mv -T -- "$stage/previous" "$dest"; then
+        echo "!! neovim: previous installation saved in $stage/previous" >&2
       else
-        echo "!! neovim: could not install into $HOME/.local/opt (out of space?)" >&2
-        rm -rf "$HOME/.local/opt/nvim.new"
+        rm -rf "$stage"
       fi
     fi
+    if [ "$rc" -ne 0 ]; then
+      echo "!! neovim: could not install $asset into $HOME/.local/opt" >&2
+    fi
   else
-    rc=0
+    # Locate every binary before replacing any of them (Yazi also ships ya).
     for b in $(gh_release_bins "$tool"); do
-      # -print -quit: archives often nest under a versioned directory.
-      f="$(find "$tmp" -type f -name "$b" -print -quit 2>/dev/null)"
-      if [ -n "$f" ]; then
-        install -m 0755 "$f" "$HOME/.local/bin/$b"
-      else
-        rc=1
+      if ! f="$(find "$tmp" -type f -name "$b" -print -quit 2>/dev/null)" \
+         || [ -z "$f" ] || [ -d "$HOME/.local/bin/$b" ]; then
+        echo "!! $tool: cannot install $b from $asset" >&2
+        rm -rf "$tmp"
+        return 1
       fi
+      files+=("$f")
     done
+    # Stage the binaries on the destination filesystem before renaming them.
+    if stage="$(mktemp -d "$tmp/install.XXXXXX")" && install -m 0755 -- "${files[@]}" "$stage"; then
+      rc=0
+      for f in "${files[@]}"; do
+        mv -fT -- "$stage/${f##*/}" "$HOME/.local/bin/${f##*/}" || { rc=1; break; }
+      done
+    fi
   fi
   rm -rf "$tmp"
+  if [ "$rc" -eq 0 ] && [ -n "$unverified" ]; then
+    UNVERIFIED+=("$tool — $unverified")
+  fi
   return "$rc"
 }
 
@@ -527,14 +558,14 @@ install_tool() {
   fi
 }
 
-# Install git, curl and unzip before tools that need downloads or extraction.
+# Git and jq are already installed. Install curl and unzip before downloads.
 # zsh is required. Install both clipboard providers to cover Wayland and X11.
 # The last four tools provide yazi previews.
 echo "==> Installing tools (best-effort; details in $LOG)"
 for tool in \
-  git curl unzip zsh tmux chezmoi neovim ripgrep fzf zoxide bat fd \
+  curl unzip zsh tmux chezmoi neovim ripgrep fzf zoxide bat fd \
   gh lazygit git-delta starship atuin yazi carapace sesh herdr worktrunk \
-  mise jq shellcheck ncurses fontconfig wl-clipboard xclip \
+  mise shellcheck ncurses fontconfig wl-clipboard xclip \
   ffmpeg sevenzip poppler imagemagick
 do
   install_tool "$tool"
@@ -543,7 +574,7 @@ done
 # ---------------------------------------------------------------------------
 # 4. Debian/Ubuntu binary-name fixups (fd→fdfind, bat→batcat)
 # ---------------------------------------------------------------------------
-# ~/.local/bin is already first on PATH (see home/dot_zshrc). Alias the renamed
+# ~/.local/bin is already first on PATH. Alias the renamed
 # binaries back to the names the configs expect.
 if [ "$PM" = apt ]; then
   mkdir -p "$HOME/.local/bin"
@@ -557,57 +588,19 @@ if [ "$PM" = apt ]; then
   fi
 fi
 
-# mise is packaged on Arch but not everywhere; fall back to its own
-# installer only when the loop above couldn't get it.
-if ! command -v mise >/dev/null 2>&1 && [ ! -x "$HOME/.local/bin/mise" ]; then
-  echo "==> Installing mise via its own installer"
-  # This fallback has no checksum step. Record it as UNVERIFIED only after success.
-  if curl -fsSL https://mise.run | sh >>"$LOG" 2>&1; then
-    # Remove mise entirely rather than leaving an empty array element.
-    _kept=()
-    for _m in ${MISSING[@]+"${MISSING[@]}"}; do
-      [ "$_m" = mise ] || _kept+=("$_m")
-    done
-    MISSING=(${_kept[@]+"${_kept[@]}"})
-    unset _kept _m
-    UNVERIFIED+=("mise — installed via curl https://mise.run | sh (no checksum; convert to gh_release_install to verify)")
-    echo "   ✓ mise (mise.run → ~/.local/bin)"
-  else
-    echo "   ✗ mise — see $LOG"
-  fi
-fi
-
 # ---------------------------------------------------------------------------
-# 5. Decide about the login shell (the switch itself happens at the very end)
-# ---------------------------------------------------------------------------
-# Decide whether to change the login shell now, but switch only after successful setup.
-ZSH_PATH=""
-CURRENT_SHELL=""
-if command -v zsh >/dev/null 2>&1; then
-  ZSH_PATH="$(command -v zsh)"
-  # Missing getent or passwd entries leave the shell unknown instead of aborting setup.
-  CURRENT_SHELL="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)" || CURRENT_SHELL=""
-  if [ "$CURRENT_SHELL" = "$ZSH_PATH" ]; then
-    echo "==> Login shell already zsh"
-    ZSH_PATH=""   # nothing for step 10 to do
-  else
-    NEXT_STEP_FIRST="Log out and back in — the login-shell change only applies to a new login."
-  fi
-fi
-
-# ---------------------------------------------------------------------------
-# 6. ghostty — official on some PMs, community/snap on others
+# 5. ghostty — official on some PMs, community/snap on others
 # ---------------------------------------------------------------------------
 # (https://ghostty.org/docs/install/binary#linux)
 # Containers (Docker: /.dockerenv, Podman: /run/.containerenv) have no display:
-# the host terminal renders ghostty and the font, so steps 6 and 7 skip them.
+# the host terminal renders Ghostty and the font, so containers skip both.
 IN_CONTAINER=""
 if [ -f /.dockerenv ] || [ -f /run/.containerenv ]; then IN_CONTAINER=1; fi
 echo "==> Installing ghostty"
 if [ -z "$IN_CONTAINER" ] && ! command -v ghostty >/dev/null 2>&1; then
   case "$PM" in
-    pacman)
-      pm_install ghostty >>"$LOG" 2>&1 || true ;;                    # official repo
+    apt|pacman)
+      pm_install ghostty >>"$LOG" 2>&1 || true ;;  # Ubuntu 26.04+ and Arch
     dnf)
       # not in Fedora's official repos → community COPR
       { $SUDO dnf copr enable -y scottames/ghostty && pm_install ghostty; } >>"$LOG" 2>&1 || true ;;
@@ -634,13 +627,13 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 7. Nerd Font
+# 6. Nerd Font
 # ---------------------------------------------------------------------------
 # Use Arch's package or download the release zip into ~/.local/share/fonts for theme glyphs.
 echo "==> Installing JetBrainsMono Nerd Font"
 if [ -n "$IN_CONTAINER" ]; then
   echo "   - skipped in a container"
-elif fc-list 2>/dev/null | grep -qi "JetBrainsMono Nerd Font"; then
+elif fc-list 2>/dev/null | grep -i "JetBrainsMono Nerd Font" >/dev/null; then
   echo "   ✓ already installed"
 elif [ "$PM" = pacman ] && pm_install ttf-jetbrains-mono-nerd >>"$LOG" 2>&1; then
   echo "   ✓ ttf-jetbrains-mono-nerd"
@@ -668,7 +661,7 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# 8. Report what no repo could provide, with fallback recipes
+# 7. Report what no repo could provide, with fallback recipes
 # ---------------------------------------------------------------------------
 hint() {
   case "$1" in
@@ -691,7 +684,7 @@ hint() {
     fzf)       echo "REQUIRED >= 0.48 by .zshrc's 'fzf --zsh' — GitHub releases: junegunn/fzf" ;;
     zsh)       echo "REQUIRED — none of these dotfiles load without it" ;;
     chezmoi)   echo "REQUIRED — no config is deployed without it. GitHub releases: twpayne/chezmoi" ;;
-    mise)      echo "curl https://mise.run | sh" ;;
+    mise)      echo "GitHub releases: https://github.com/jdx/mise/releases" ;;
     sevenzip)  echo "yazi archive previews only" ;;
     poppler)   echo "yazi PDF previews only" ;;
     imagemagick) echo "yazi HEIC/AVIF/JXL previews only" ;;
@@ -715,7 +708,7 @@ if [ "$GH_RATE_LIMITED" -eq 1 ]; then
   echo "!! GitHub's API rate-limited us, so the release fallback could not run for"
   echo "   some tools — anything below may well be installable, just not right now."
   echo "   Either wait an hour and re-run, or raise the limit from 60/hour to 5000:"
-  echo "     gh auth login          # the script picks up 'gh auth token'"
+  echo "     gh auth login --hostname github.com"
   echo "     GITHUB_TOKEN=… ./install.linux.sh"
 fi
 
@@ -735,7 +728,7 @@ if [ ${#UNVERIFIED[@]} -gt 0 ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 8b. Optional per-machine install steps
+# 8. Optional per-machine install steps
 # ---------------------------------------------------------------------------
 # Optional machine-specific steps live in the ignored install.local.sh.
 if [ -f "$DOTFILES/install.local.sh" ]; then
@@ -749,46 +742,36 @@ fi
 # ---------------------------------------------------------------------------
 # 9. Shared tail + verification — install.common.sh (also used by install.sh)
 # ---------------------------------------------------------------------------
-# NEXT_STEP_FIRST was set back in step 5, before this call, because
-# finish_install is what prints the closing "Next:" list.
 INSTALL_RC=0
 finish_install || INSTALL_RC=1
 
 # ---------------------------------------------------------------------------
 # 10. Make zsh the login shell — deliberately the LAST thing this script does
 # ---------------------------------------------------------------------------
-# Switch only after successful verification so the next login has working zsh configuration.
-if [ -n "$ZSH_PATH" ] && [ "$INSTALL_RC" -eq 0 ]; then
-  # chsh only accepts shells listed in /etc/shells.
-  # Failing to append here is not fatal (chsh below reports it), so never let
-  # a read-only /etc/shells or a denied sudo take the whole script down.
-  if ! grep -qxF "$ZSH_PATH" /etc/shells 2>/dev/null; then
-    echo "$ZSH_PATH" | $SUDO tee -a /etc/shells >/dev/null 2>&1 || true
-  fi
+# Switch only after successful verification and an interactive confirmation.
+if [ "$INSTALL_RC" -eq 0 ] && ZSH_PATH="$(command -v zsh)"; then
+  CURRENT_SHELL="$(getent passwd "$(id -un)" 2>/dev/null | cut -d: -f7)" || CURRENT_SHELL=""
   echo ""
-  if [ -t 0 ]; then
+  if [ "$CURRENT_SHELL" = "$ZSH_PATH" ]; then
+    echo "==> Login shell already zsh"
+  elif [ -t 0 ]; then
     printf '==> Change login shell from %s to %s? [Y/n] ' "${CURRENT_SHELL:-unknown}" "$ZSH_PATH"
     # Treat EOF as declining the shell change, not an installation failure.
     read -r _reply || _reply=n
     case "${_reply:-y}" in
       [Nn]*) echo "   skipped — run 'chsh -s $ZSH_PATH' when ready" ;;
-      *)     chsh -s "$ZSH_PATH" && echo "   ✓ login shell set (takes effect on next login)" \
-               || echo "   ✗ chsh failed — run 'chsh -s $ZSH_PATH' manually" ;;
+      *)
+        # chsh only accepts shells listed in /etc/shells.
+        if ! grep -qxF "$ZSH_PATH" /etc/shells 2>/dev/null; then
+          echo "$ZSH_PATH" | $SUDO tee -a /etc/shells >/dev/null 2>&1 || true
+        fi
+        chsh -s "$ZSH_PATH" && echo "   ✓ Login shell set. Log out and back in to use zsh." \
+          || echo "   ✗ chsh failed — run 'chsh -s $ZSH_PATH' manually" ;;
     esac
   else
     echo "==> Non-interactive: login shell left as ${CURRENT_SHELL:-unknown}"
     echo "   run: chsh -s $ZSH_PATH"
   fi
-elif [ -n "$ZSH_PATH" ]; then
-  # NEXT_STEP_FIRST already told them to log out and back in — it is printed from
-  # inside finish_install, before we know how this turned out — so say plainly
-  # that it no longer applies rather than leaving two contradictory messages.
-  echo ""
-  echo "!! Login shell left as ${CURRENT_SHELL:-unknown}: the install is incomplete, and" >&2
-  echo "   switching to zsh now would just hand you a shell with no config to load." >&2
-  echo "   Ignore the log-out-and-back-in step above. Fix the ✗ lines, re-run this" >&2
-  echo "   script, or set the shell yourself once it passes:" >&2
-  echo "     chsh -s $ZSH_PATH" >&2
 fi
 
 exit "$INSTALL_RC"

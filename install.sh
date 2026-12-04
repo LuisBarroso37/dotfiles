@@ -14,19 +14,24 @@ fi
 # shellcheck source=install.common.sh
 source "$DOTFILES/install.common.sh"
 
-echo "==> Installing Homebrew (if missing)"
-if ! command -v brew &>/dev/null; then
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
-fi
-
-# Load Homebrew into the current shell, trying both installation prefixes.
-if ! command -v brew &>/dev/null; then
-  for _brew in /opt/homebrew/bin/brew /usr/local/bin/brew; do
-    [ -x "$_brew" ] && { eval "$("$_brew" shellenv)"; break; }
+find_brew() {
+  command -v brew &>/dev/null && return 0
+  local bin
+  for bin in /opt/homebrew/bin /usr/local/bin; do
+    if [ -x "$bin/brew" ]; then
+      export PATH="$bin:$PATH"
+      return 0
+    fi
   done
-  unset _brew
+  return 1
+}
+
+echo "==> Installing Homebrew (if missing)"
+if ! find_brew; then
+  brew_installer="$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+  /bin/bash -c "$brew_installer"
+  find_brew || { echo "install.sh: brew not found after install" >&2; exit 1; }
 fi
-command -v brew &>/dev/null || { echo "install.sh: brew not found after install" >&2; exit 1; }
 
 echo "==> Installing packages"
 
@@ -85,14 +90,13 @@ for _cask in ghostty font-jetbrains-mono-nerd-font; do
 done
 unset _cask
 
-# Lets Touch ID for sudo work inside tmux. Its only binary is
-# reattach-to-session-namespace, so it stays out of _formulae, which check.sh
-# resolves to binaries by formula name. Install it before chezmoi apply, because
-# the Touch ID script adds it only if the file exists.
-brew install pam-reattach || {
-  FAILED_PKGS+=" pam-reattach"
-  echo "!! formula 'pam-reattach' did not install — Touch ID for sudo will not work in tmux." >&2
-}
+# The Touch ID script only loads pam-reattach from Apple Silicon Homebrew.
+if [ "$(brew --prefix)" = /opt/homebrew ]; then
+  brew install pam-reattach || {
+    FAILED_PKGS+=" pam-reattach"
+    echo "!! formula 'pam-reattach' did not install — Touch ID for sudo will not work in tmux." >&2
+  }
+fi
 
 # Optional machine-specific steps live in the ignored install.local.sh.
 if [ -f "$DOTFILES/install.local.sh" ]; then

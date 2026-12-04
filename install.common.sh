@@ -33,9 +33,6 @@ fi
 # Derived from $HOME, so it must come after the root check above.
 : "${BACKUP:=$HOME/.dotfiles-backup/$(date +%Y%m%d-%H%M%S)}"
 
-# Optional platform-specific first entry in the closing "Next:" list.
-: "${NEXT_STEP_FIRST:=}"
-
 # Both installers record package failures here, space-separated, for verify_install's exit status.
 : "${FAILED_PKGS:=}"
 
@@ -79,26 +76,35 @@ have_tool() {
 # Move every existing target that `chezmoi apply` would change into $BACKUP, then
 # apply. Old Stow symlinks show up as changes too, so a Stow machine migrates here.
 chezmoi_with_backup() {
-  local status rel
-  # Writes ~/.config/chezmoi/chezmoi.toml. It asks for the work git email once, on a terminal only.
-  chezmoi --source "$DOTFILES" init || return 1
-  status="$(chezmoi --source "$DOTFILES" status --path-style relative)" || return 1
+  local config status rel
+  config="$(chezmoi --source "$DOTFILES" execute-template '{{ .chezmoi.configFile }}')" || return 1
+  if [ ! -f "$config" ]; then
+    chezmoi --source "$DOTFILES" init || return 1
+  fi
+  status="$(chezmoi --source "$DOTFILES" status --path-style relative --exclude scripts)" || return 1
   # Status lines are "XY path" and sorted, so a parent moves before its children.
   while IFS= read -r rel; do
     rel="${rel:3}"
     [ -n "$rel" ] || continue
+    # Chezmoi needs this create_ target's existing contents when it fixes the mode.
+    [ "$rel" != .config/sesh.local.toml ] || continue
     [ -e "$HOME/$rel" ] || [ -L "$HOME/$rel" ] || continue
     # A real directory only differs in its mode. Moving it would take every untracked file with it.
     if [ -d "$HOME/$rel" ] && [ ! -L "$HOME/$rel" ]; then continue; fi
-    mkdir -p "$BACKUP/$(dirname "$rel")"
-    mv "$HOME/$rel" "$BACKUP/$rel"
+    if [ -e "$BACKUP/$rel" ] || [ -L "$BACKUP/$rel" ]; then
+      echo "!! Backup already exists at $BACKUP/$rel. Dotfiles were not applied." >&2
+      return 1
+    fi
+    if ! mkdir -p "$BACKUP/$(dirname "$rel")" || ! mv "$HOME/$rel" "$BACKUP/$rel"; then
+      echo "!! Could not back up ~/$rel. Dotfiles were not applied." >&2
+      return 1
+    fi
     echo "   ↳ backed up ~/$rel → $BACKUP/$rel"
   done <<< "$status"
   chezmoi --source "$DOTFILES" apply --force
 }
 
-# Everything from chezmoi to the sesh import file: identical on both platforms
-# because it only touches this repo and $HOME.
+# Shared setup only touches this repo and $HOME.
 #
 # Returns non-zero if a step that verify_install can also see went wrong (chezmoi),
 # so finish_install can fold it into the exit status. Steps whose failure is only
@@ -113,7 +119,7 @@ run_shared_tail() {
 
   ## terminfo/ sits outside home/, so chezmoi does not deploy it: it is compiled into ~/.terminfo.
   ## Adds an xterm-256color variant carrying Smulx/Setulc so neovim emits undercurl
-  ## inside herdr panes (see the TERM swap in home/dot_zshrc).
+  ## inside herdr panes (see the nvim wrapper in home/dot_zshrc).
   echo "==> Compiling terminfo entries"
   if command -v tic >/dev/null 2>&1; then
     for ti in "$DOTFILES"/terminfo/*.terminfo; do
@@ -138,12 +144,6 @@ run_shared_tail() {
     "$HOME/.config/tmux/plugins/tpm/bin/install_plugins" \
       || { echo "   ! TPM could not install all plugins (offline?)" >&2; rc=1; }
   fi
-
-  # sesh/sesh.toml imports a machine-specific session file; sesh errors if the
-  # import target is missing, so guarantee it exists (empty is fine). Put work/
-  # client project sessions here — it stays untracked, outside the dotfiles repo.
-  echo "==> Ensuring machine-specific sesh session file exists"
-  [ -f "$HOME/.config/sesh.local.toml" ] || touch "$HOME/.config/sesh.local.toml"
 
   return "$rc"
 }
@@ -180,7 +180,6 @@ verify_install() {
   [ -d "$HOME/.config/tmux/plugins/tpm" ] || { echo "   ✗ TPM not installed"; _fail=1; }
   [ -f "$HOME/.config/tmux/plugins/tmux/catppuccin.tmux" ] \
     || { echo "   ✗ Catppuccin tmux plugin missing (run prefix+I)"; _fail=1; }
-  [ -f "$HOME/.config/sesh.local.toml" ]  || { echo "   ✗ sesh.local.toml missing"; _fail=1; }
   infocmp xterm-256color-undercurl >/dev/null 2>&1 \
     || echo "   ! terminfo entry xterm-256color-undercurl not compiled (undercurl only)"
 
@@ -208,15 +207,12 @@ finish_install() {
   return "$rc"
 }
 
-# Closing message. Set NEXT_STEP_FIRST beforehand to prepend a platform-specific
-# step — Linux uses it for the login-shell re-login.
 print_next_steps() {
   local n=1 step
   echo ""
   echo "Done!${LOG:+ Log: $LOG}"
   echo "Next:"
   for step in \
-    ${NEXT_STEP_FIRST:+"$NEXT_STEP_FIRST"} \
     "Restart your terminal so the new shell config is loaded." \
     "In tmux, press prefix+I to retry any plugins that failed to install." \
     "Authenticate your forge CLI ('gh auth login' or 'glab auth login') for PR/MR lookup." \
