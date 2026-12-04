@@ -2,10 +2,13 @@
 	name = LuisBarroso37
 	email = 58770446+LuisBarroso37@users.noreply.github.com
 {{- $host := get . "workGitHost" }}
-{{- if and $host (get . "workEmail") }}
+{{- $group := get . "workGitGroup" }}
+{{- if and $host $group (get . "workEmail") }}
 
-[includeIf "hasconfig:remote.*.url:git@{{ $host }}:*"]
+[includeIf "hasconfig:remote.*.url:git@{{ $host }}:{{ $group }}/**"]
 	path = ~/.gitconfig-work
-[includeIf "hasconfig:remote.*.url:git@{{ $host }}:**/**"]
+[includeIf "hasconfig:remote.*.url:https://{{ $host }}/{{ $group }}/**"]
+	path = ~/.gitconfig-work
+[includeIf "hasconfig:remote.*.url:ssh://git@{{ $host }}/{{ $group }}/**"]
 	path = ~/.gitconfig-work
 {{- end }}

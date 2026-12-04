@@ -1,5 +1,8 @@
 # PATH lives in .zprofile for login shells. mise is activated here for prompts.
 
+alias gca='git commit --amend --no-edit'
+alias gpf='git push --force-with-lease'
+
 # Use the local terminfo entry for Neovim in herdr. Keep TERM portable for SSH.
 if [[ -n "$HERDR_PANE_ID$HERDR_WORKSPACE_ID" && "$TERM" == "xterm-256color" ]] \
   && infocmp xterm-256color-undercurl &>/dev/null; then

@@ -513,6 +513,34 @@ else
       skip "herdr config validation" "herdr not on PATH"
     fi
   fi
+  # Exercise work rules without reading the live Git identity or contacting a remote.
+  cat > "$fresh/chezmoi.toml" <<EOF
+sourceDir = "$DOTFILES"
+[data]
+workGitHost = "git.example.com"
+workGitGroup = "company/projects"
+workEmail = "work@example.com"
+EOF
+  test_git=(env HOME="$fresh/home" GIT_CONFIG_GLOBAL="$fresh/home/.gitconfig"
+      GIT_CONFIG_NOSYSTEM=1 git -C "$fresh/repo")
+  if ! git init -q "$fresh/repo" || ! "${cz[@]}" init </dev/null || ! "${cz[@]}" apply --exclude scripts \
+      "$fresh/home/.gitconfig" "$fresh/home/.gitconfig-work" </dev/null; then
+    fail "Git identity fixture setup failed"
+  else
+    identity_failed=0
+    for prefix in 'git@git.example.com:' 'https://git.example.com/' 'ssh://git@git.example.com/'; do
+      "${test_git[@]}" config remote.origin.url "${prefix}company/projects/subgroup/repo.git" || identity_failed=1
+      [ "$("${test_git[@]}" config user.email)" = "work@example.com" ] || identity_failed=1
+      "${test_git[@]}" config remote.origin.url "${prefix}company/projects-other/repo.git" || identity_failed=1
+      "${test_git[@]}" config remote.origin.pushurl "${prefix}company/projects/subgroup/repo.git" || identity_failed=1
+      [ "$("${test_git[@]}" config user.email)" = "58770446+LuisBarroso37@users.noreply.github.com" ] || identity_failed=1
+    done
+    if [ "$identity_failed" -eq 0 ]; then
+      ok "Git identity matches nested work fetch URLs, not similar groups or push URLs"
+    else
+      fail "Git identity selected the wrong email for a work or personal fetch URL"
+    fi
+  fi
   rm -rf "$fresh"
 fi
 
@@ -773,6 +801,7 @@ if ! command -v chezmoi >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
   skip "work data leak" "needs chezmoi and jq"
 else
   leak_tokens="$(chezmoi --source "$DOTFILES" data --format json 2>/dev/null | jq -r '
+    (.workGitGroup // ""),
     (.workEmail // ""), ((.workEmail // "") | split("@")[1] // "" | split(".")[0] // ""),
     ((.workDir // "") | rtrimstr("/") | split("/")[-1] // "")' | grep -v '^$' || true)"
   if [ -z "$leak_tokens" ]; then

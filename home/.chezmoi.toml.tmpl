@@ -1,9 +1,11 @@
 {{- /* The work details stay out of this public repo. chezmoi init asks for them once and keeps them in ~/.config/chezmoi/chezmoi.toml. */ -}}
 {{- $workGitHost := get . "workGitHost" | default "" -}}
+{{- $workGitGroup := get . "workGitGroup" | default "" -}}
 {{- $workEmail := get . "workEmail" | default "" -}}
 {{- $workDir := get . "workDir" | default "" -}}
 {{- if stdinIsATTY -}}
 {{-   $workGitHost = promptStringOnce . "workGitHost" "SSH host of your work git remotes, for example gitlab.com (empty to skip)" -}}
+{{-   $workGitGroup = promptStringOnce . "workGitGroup" "Work Git group path, for example company/projects (empty to skip work identity)" -}}
 {{-   $workEmail = promptStringOnce . "workEmail" "Work git email (empty to skip)" -}}
 {{-   $workDir = promptStringOnce . "workDir" "Work folder with an AGENTS.md for OpenCode, for example ~/work (empty to skip)" -}}
 {{- end -}}
@@ -11,5 +13,6 @@ sourceDir = {{ .chezmoi.workingTree | quote }}
 
 [data]
   workGitHost = {{ $workGitHost | quote }}
+  workGitGroup = {{ $workGitGroup | trimAll "/" | quote }}
   workEmail = {{ $workEmail | quote }}
   workDir = {{ $workDir | trimSuffix "/" | quote }}

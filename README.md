@@ -221,39 +221,47 @@ untracked `install.local.sh` next to them can hold per-machine toolchains.
 Copy `id_ed25519_personal` and `id_ed25519_work` into `~/.ssh` by hand. The
 repo holds no keys.
 
-chezmoi deploys the git identity and `~/.ssh/config`. The remote URL of a repo
-picks the identity:
+chezmoi deploys the Git identity and `~/.ssh/config`. A fetch URL is the address that Git reads from.
+A fetch URL inside your
+configured work group selects `~/.gitconfig-work`, regardless of the repository location.
+The rules support `git@<host>:<group>/...`, `https://<host>/<group>/...`, and `ssh://git@<host>/<group>/...`.
+Other repositories use your personal identity. Any matching fetch URL selects the work identity, even if it is not `origin`.
+A separate push URL does not select the Git identity.
+New repositories use your personal identity until you add a work fetch URL. The SSH connection URL selects the SSH key:
 
-| Remote URL starts with | SSH key | Git identity |
-|------------------------|---------|--------------|
-| `git@github-personal:` | personal | personal, from `~/.gitconfig` |
-| `git@<work host>:` | work | work, from `~/.gitconfig-work` |
-| anything else | SSH default | personal |
+| Remote URL starts with | SSH key |
+|------------------------|---------|
+| `git@github-personal:` | personal |
+| `git@<work host>:` | work |
+| anything else | SSH default |
 
 `github-personal` is an SSH alias for `github.com`. Clone personal repos with
 it, for example `git clone git@github-personal:LuisBarroso37/dotfiles.git`.
 
-The work host, the work email and the work folder stay out of this public
+The work host, group, email, and folder stay out of this public
 repo. On first setup, the install script runs `chezmoi init`. Chezmoi asks
 for the work details and saves them in `~/.config/chezmoi/chezmoi.toml`:
 
-- The work host is the host in your work remotes, for example `gitlab.com`. If you leave it empty, chezmoi adds no work rule to `~/.gitconfig` and `~/.ssh/config`.
+- The work host is the host in your work remotes, for example `gitlab.com`. If you leave it empty, chezmoi adds no work rule to `~/.ssh/config`.
+- The work group is the path before the repository name, for example `company/projects`. Git uses the work identity for that group and its subgroups. If the host, group, or email is empty, Git uses no work rule.
 - If you leave the work email empty, chezmoi creates no `~/.gitconfig-work`.
 - OpenCode reads `AGENTS.md` from the work folder. If you leave it empty, OpenCode reads no work instructions.
 
 If the work account is on GitHub too, enter `github.com` as the work host. The
-work key and identity then serve every `git@github.com:` remote. Personal repos
-must use the `github-personal` alias, or they get the work identity.
+work key then serves every `git@github.com:` remote. Personal repos must use
+the `github-personal` alias for the personal key. The configured host and group select the Git identity.
 
 Chezmoi asks only in a terminal, so a non-interactive first install gets no
 work configuration. Rerunning the installer keeps the existing chezmoi configuration.
 
-To set or change the work details later, run:
+To set or change the work details later, edit the values under `[data]` in `~/.config/chezmoi/chezmoi.toml`.
+Keep the other values. Then apply the configuration:
 
 ```sh
-chezmoi init --prompt
 chezmoi apply
 ```
+
+If you use `chezmoi init --prompt` instead, enter every value again. An empty answer clears that value.
 
 ### 5. Set up private-registry tokens (optional)
 
@@ -264,6 +272,15 @@ command needs them, not at shell startup. See the worked example in
 [cheatsheet.md](cheatsheet.md#gitlab-tokens-opread).
 
 ## Updating an existing machine
+
+If your local configuration lacks `workGitGroup`, add it under `[data]` in `~/.config/chezmoi/chezmoi.toml` before updating.
+Replace the example with your work group path. Keep the existing host, email, and folder values:
+
+```toml
+workGitGroup = "company/projects"
+```
+
+Without this value, work repositories use your personal Git identity after the update.
 
 To get configuration changes that you pushed from another machine, run:
 
