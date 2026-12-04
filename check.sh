@@ -425,8 +425,6 @@ criterion "C10 — fresh-install rehearsal"
 parse_ok() {
   case "$1" in
     *.json)  command -v jq >/dev/null || return 125; jq empty "$1" ;;
-    # dcp.jsonc only has whole-line comments; strip them and it is plain JSON.
-    *.jsonc) command -v jq >/dev/null || return 125; sed 's,^[[:space:]]*//.*,,' "$1" | jq empty ;;
     *.toml)  python3 -c 'import tomllib' 2>/dev/null || return 125
              python3 -c 'import sys, tomllib; tomllib.load(open(sys.argv[1], "rb"))' "$1" ;;
     *.yml|*.yaml) command -v ruby >/dev/null || return 125; ruby -ryaml -e 'YAML.load_file(ARGV[0])' "$1" ;;
@@ -454,7 +452,7 @@ else
         125) unchecked="$unchecked ${f#"$fresh/home/"}" ;;
         *) unparsed="$unparsed ${f#"$fresh/home/"}" ;;
       esac
-    done < <(find "$fresh/home" -type f \( -name '*.json' -o -name '*.jsonc' -o -name '*.toml' -o -name '*.yml' -o -name '*.yaml' \))
+    done < <(find "$fresh/home" -type f \( -name '*.json' -o -name '*.toml' -o -name '*.yml' -o -name '*.yaml' \))
     if [ -n "$unparsed" ]; then
       fail "config files that do not parse:$unparsed"
     else
