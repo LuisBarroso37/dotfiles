@@ -2,7 +2,6 @@
   "$schema": "https://opencode.ai/config.json",
   "model": "trellis/gpt-6.2-sol",
   "share": "disabled",
-  "update": "notify",
   "instructions": [
     "~/.config/opencode/simple-english.md",
     "~/.config/opencode/style-bridge.md"{{ with get . "workDir" }},
@@ -20,7 +19,6 @@
     }
   },
   "permissions": [
-    { "action": "external_directory", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "*", "effect": "allow" },
     { "action": "shell", "resource": "rm *", "effect": "ask" },
     { "action": "shell", "resource": "rmdir *", "effect": "ask" },
@@ -56,12 +54,12 @@
         "type": "remote",
         "url": "https://mcp.incident.io/mcp",
         "disabled": true
-      },
+      }{{ with get . "workEmail" }},
       "trellis": {
         "type": "remote",
-        "url": "https://build.trellis.inthepocket.net/api/mcp",
+        "url": "https://build.trellis.{{ splitList "@" . | last | splitList "." | first }}.net/api/mcp",
         "disabled": true
-      }
+      }{{ end }}
     }
   },
   "plugins": [
