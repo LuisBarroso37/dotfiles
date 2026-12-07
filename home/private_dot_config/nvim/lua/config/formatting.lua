@@ -190,7 +190,6 @@ lint.linters.sqlfluff.args = {
 }
 lint.linters_by_ft = {
   dockerfile = { "hadolint" },
-  fish = { "fish" },
   go = { "golangcilint" },
   markdown = { "markdownlint-cli2" },
   mysql = { "sqlfluff" },
@@ -267,9 +266,7 @@ local function capture_linter_error(linter)
         return vim.tbl_get(diagnostic, "user_data", "file_error") == true
       end)
     local prefix = lint_findings_output[linter.name]
-    local normal_exit = status == "0"
-      or status == "1"
-        and (prefix and vim.startswith(vim.trim(stdout), prefix) or linter.name == "fish" and parsed and #diagnostics > 0)
+    local normal_exit = status == "0" or status == "1" and prefix and vim.startswith(vim.trim(stdout), prefix)
     if reported or parsed and normal_exit and (linter.name ~= "hadolint" or stderr == "") then
       return diagnostics
     end
@@ -321,14 +318,13 @@ vim.api.nvim_create_autocmd({ "FileType", "BufWritePost", "InsertLeave" }, {
   callback = function(event)
     if vim.bo[event.buf].buftype == "" and vim.api.nvim_buf_get_name(event.buf) ~= "" then
       vim.api.nvim_buf_call(event.buf, function()
-        local filetype = vim.bo[event.buf].filetype
         local cwd
-        if filetype == "go" then
+        if vim.bo[event.buf].filetype == "go" then
           cwd = vim.fs.root(event.buf, "go.mod") or vim.fs.dirname(vim.api.nvim_buf_get_name(event.buf))
         end
         lint.try_lint(nil, {
           cwd = cwd,
-          filter = event.event ~= "BufWritePost" and filetype ~= "fish" and "stdin" or nil,
+          filter = event.event ~= "BufWritePost" and "stdin" or nil,
           wrap_linter = capture_linter_error,
         })
       end)

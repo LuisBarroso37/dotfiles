@@ -3,8 +3,9 @@ require("lazydev").setup({ library = { { path = "${3rd}/luv/library", words = { 
 
 local blink = require("blink.cmp")
 blink.setup({
-  keymap = { preset = "default" },
+  keymap = { preset = "enter", ["<CR>"] = { "select_and_accept", "fallback" } },
   completion = {
+    list = { selection = { preselect = true, auto_insert = false } },
     accept = { auto_brackets = { enabled = false } },
     documentation = { auto_show = true, auto_show_delay_ms = 200 },
     ghost_text = { enabled = true },
@@ -24,6 +25,7 @@ blink.setup({
       lua = { inherit_defaults = true, "lazydev" },
     },
     providers = {
+      lsp = { timeout_ms = 150 },
       lazydev = { name = "LazyDev", module = "lazydev.integrations.blink", score_offset = 100 },
     },
   },
