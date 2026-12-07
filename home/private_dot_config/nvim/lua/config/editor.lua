@@ -55,12 +55,16 @@ require("crates").setup({
 })
 
 vim.filetype.add({
-  extension = { mdx = "markdown.mdx" },
+  extension = { gotmpl = "gotmpl", mdx = "markdown.mdx" },
   filename = {
     ["compose.yaml"] = "yaml.docker-compose",
     ["compose.yml"] = "yaml.docker-compose",
     ["docker-compose.yaml"] = "yaml.docker-compose",
     ["docker-compose.yml"] = "yaml.docker-compose",
+  },
+  pattern = {
+    ["compose%.override%.ya?ml"] = "yaml.docker-compose",
+    ["docker%-compose%.override%.ya?ml"] = "yaml.docker-compose",
   },
 })
 

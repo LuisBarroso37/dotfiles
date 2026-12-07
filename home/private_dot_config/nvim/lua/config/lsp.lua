@@ -51,6 +51,7 @@ vim.lsp.config("gopls", {
       usePlaceholders = false,
       completeUnimported = true,
       staticcheck = true,
+      templateExtensions = { "gotmpl" },
       analyses = { nilness = true, unusedparams = true, unusedwrite = true, useany = true },
       directoryFilters = { "-.git", "-.vscode", "-.idea", "-.vscode-test", "-node_modules" },
     },

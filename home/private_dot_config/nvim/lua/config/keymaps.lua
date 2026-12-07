@@ -125,7 +125,12 @@ map("<C-_>", terminal, "Focus project terminal")
 map("<Esc>", "<cmd>nohlsearch<cr><Esc>", "Clear search highlight")
 map("<leader>ur", "<cmd>nohlsearch<bar>diffupdate<bar>redraw!<cr>", "Redraw and clear search highlight")
 map("<C-s>", "<cmd>write<cr><Esc>", "Save file", { "i", "x", "n" })
-map("<leader>cd", vim.diagnostic.open_float, "Line diagnostics")
+map("<leader>cd", function()
+  local has_file_error = vim.iter(vim.diagnostic.get(0)):any(function(diagnostic)
+    return vim.tbl_get(diagnostic, "user_data", "file_error") == true
+  end)
+  vim.diagnostic.open_float({ scope = has_file_error and "buffer" or "line" })
+end, "Show diagnostics")
 map("<leader>xx", vim.diagnostic.setqflist, "All diagnostics (quickfix)")
 map("<leader>xX", function()
   local title = "Buffer diagnostics"
