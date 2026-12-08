@@ -15,7 +15,7 @@ set -euo pipefail
 # image named above, finishing with every verification check passing — not merely
 # eyeballed against a package index. Arch additionally runs on real hardware.
 #
-# Only the named images were tested. Container runs skip Ghostty and the Nerd Font.
+# Only the named images were tested. CI opts into Ghostty and Nerd Font installation.
 #
 # zypper, xbps and apk are unsupported. Alpine also needs musl-specific release selection.
 #
@@ -604,15 +604,46 @@ fi
 # 5. ghostty — official on some PMs, community/snap on others
 # ---------------------------------------------------------------------------
 # (https://ghostty.org/docs/install/binary#linux)
-# Containers (Docker: /.dockerenv, Podman: /run/.containerenv) have no display:
-# the host terminal renders Ghostty and the font, so containers skip both.
+# Ordinary containers use the host terminal; CI opts in to test desktop packages.
 IN_CONTAINER=""
-if [ -f /.dockerenv ] || [ -f /run/.containerenv ]; then IN_CONTAINER=1; fi
+if { [ -f /.dockerenv ] || [ -f /run/.containerenv ]; } && [ "${DOTFILES_INSTALL_DESKTOP:-0}" != 1 ]; then IN_CONTAINER=1; fi
+
+# Desktop assets must have a checksum, unlike the optional CLI release fallback.
+download_desktop_asset() {
+  local repo="$1" tag="$2" asset="$3" dest="$4" response body code url digest
+  response="$(gh_api_get "https://api.github.com/repos/$repo/releases/tags/$tag")" || return 1
+  code="${response##*$'\n'}"; body="${response%$'\n'*}"
+  [ "$code" = 200 ] || { echo "!! $repo: release request failed (HTTP $code)" >&2; return 1; }
+  url="$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .browser_download_url' <<<"$body")" || return 1
+  digest="$(jq -r --arg name "$asset" '.assets[] | select(.name == $name) | .digest // empty' <<<"$body")" || return 1
+  [[ "$digest" =~ ^sha256:[[:xdigit:]]{64}$ ]] || { echo "!! $asset: missing or invalid checksum" >&2; return 1; }
+  [[ "$url" = https://github.com/"$repo"/releases/download/* ]] || return 1
+  curl -fsSL -o "$dest" "$url" || return 1
+  printf '%s  %s\n' "${digest#sha256:}" "$dest" | sha256sum -c --status \
+    || { echo "!! $asset: checksum mismatch, refusing to install" >&2; return 1; }
+}
+
+install_ghostty_deb() {
+  local arch release asset tmp rc=1
+  arch="$(dpkg --print-architecture)" || return 1
+  # Match the package's actual distro release, never a different libc/GTK version.
+  release="$(. /etc/os-release; if [ "$ID" = debian ]; then echo "$VERSION_CODENAME"; else echo "$VERSION_ID"; fi)"
+  asset="ghostty_1.4.0-0.ppa2_${arch}_${release}.deb"
+  tmp="$(mktemp -d)" || return 1
+  chmod 0755 "$tmp"
+  if download_desktop_asset mkasberg/ghostty-ubuntu 1.4.0-0-ppa2 "$asset" "$tmp/ghostty.deb" \
+     && pm_install "$tmp/ghostty.deb"; then rc=0; fi
+  rm -rf "$tmp"
+  return "$rc"
+}
 echo "==> Installing ghostty"
 if [ -z "$IN_CONTAINER" ] && ! command -v ghostty >/dev/null 2>&1; then
   case "$PM" in
-    apt|pacman)
-      pm_install ghostty >>"$LOG" 2>&1 || true ;;  # Ubuntu 26.04+ and Arch
+    apt)
+      # Prefer native packages, then the community build listed by Ghostty.
+      { pm_install ghostty || install_ghostty_deb; } >>"$LOG" 2>&1 || true ;;
+    pacman)
+      pm_install ghostty >>"$LOG" 2>&1 || true ;;
     dnf)
       # not in Fedora's official repos → community COPR
       { $SUDO dnf copr enable -y scottames/ghostty && pm_install ghostty; } >>"$LOG" 2>&1 || true ;;
@@ -652,17 +683,15 @@ elif [ "$PM" = pacman ] && pm_install ttf-jetbrains-mono-nerd >>"$LOG" 2>&1; the
 elif command -v curl >/dev/null 2>&1 && command -v unzip >/dev/null 2>&1; then
   _fontdir="$HOME/.local/share/fonts"
   mkdir -p "$_fontdir"
-  if curl -fsSL -o "$_fontdir/JetBrainsMono.zip" \
-       https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.zip >>"$LOG" 2>&1 \
-     && unzip -oq "$_fontdir/JetBrainsMono.zip" -d "$_fontdir" >>"$LOG" 2>&1
+  _fonttmp="$(mktemp -d)"
+  if download_desktop_asset ryanoasis/nerd-fonts v3.5.1 JetBrainsMono.zip "$_fonttmp/font.zip" >>"$LOG" 2>&1 \
+     && unzip -oq "$_fonttmp/font.zip" -d "$_fontdir" >>"$LOG" 2>&1
   then
-    rm -f "$_fontdir/JetBrainsMono.zip"
+    rm -rf "$_fonttmp"
     fc-cache -f >>"$LOG" 2>&1 || true
-    # This latest-release download skips checksum verification, so report it explicitly.
-    UNVERIFIED+=("JetBrainsMono Nerd Font — ryanoasis/nerd-fonts publishes SHA256SUMS but this download uses the /releases/latest/download/ redirect without a checksum step")
     echo "   ✓ installed to $_fontdir"
   else
-    rm -f "$_fontdir/JetBrainsMono.zip"
+    rm -rf "$_fonttmp"
     # Record the failure because fonts have no binary for verify_install to detect.
     FAILED_PKGS+=" font-jetbrains-mono-nerd-font"
     echo "   ✗ download failed — see $LOG"

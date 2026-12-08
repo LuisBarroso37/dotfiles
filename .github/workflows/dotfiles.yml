@@ -56,12 +56,13 @@ jobs:
           export TERM=xterm-256color
           mkdir -p "$HOME/.local/share/chezmoi"
           cp -R /source/. "$HOME/.local/share/chezmoi/"
-           cd "$HOME/.local/share/chezmoi"
-            ./install.linux.sh </dev/null
-            unset GITHUB_TOKEN
-            python3 tests/install-regressions.py
-           bash tests/install-neovim-plugins.sh
-           NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          cd "$HOME/.local/share/chezmoi"
+          DOTFILES_INSTALL_DESKTOP=1 ./install.linux.sh </dev/null
+          unset GITHUB_TOKEN
+          python3 tests/install-regressions.py
+          bash tests/install-neovim-plugins.sh
+          NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          python3 tests/desktop-regressions.py
           ./check.sh --offline
           INSTALL
           CONTAINER
@@ -76,15 +77,17 @@ jobs:
           persist-credentials: false
       - name: Install and test on macOS
         run: |
+          bash tests/prepare-macos-runner.sh
           HOME="$(mktemp -d "$RUNNER_TEMP/dotfiles-home.XXXXXX")"
           export HOME XDG_CONFIG_HOME="$HOME/.config" TERM=xterm-256color
           # Public downloads do not need the macOS Keychain helper.
           export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=""
-           export GIT_TERMINAL_PROMPT=0
-            brew install coreutils
+          export GIT_TERMINAL_PROMPT=0
+          brew install coreutils fontconfig
           # A hosted runner cannot test desktop preferences or Touch ID.
-            DOTFILES_SKIP_MACOS_SETTINGS=1 ./install.sh </dev/null
-            python3 tests/install-regressions.py
-           bash tests/install-neovim-plugins.sh
-           NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          DOTFILES_SKIP_MACOS_SETTINGS=1 ./install.sh </dev/null
+          python3 tests/install-regressions.py
+          bash tests/install-neovim-plugins.sh
+          NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          PATH="/Applications/Ghostty.app/Contents/MacOS:$PATH" python3 tests/desktop-regressions.py
           PATH="/Applications/Ghostty.app/Contents/MacOS:$PATH" ./check.sh --offline

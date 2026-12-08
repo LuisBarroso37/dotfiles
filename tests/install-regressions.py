@@ -12,6 +12,68 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstallRegressions(unittest.TestCase):
+    def test_macos_runner_openssl_backup(self):
+        source = (ROOT / "tests/prepare-macos-runner.sh").read_text()
+        function = re.search(r'^prepare_macos_runner\(\).*?^}$', source, re.M | re.S)[0]
+        for state in ("absent", "unmanaged", "managed", "directory"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "bin").mkdir()
+                command = root / "bin/openssl"
+                if state == "unmanaged":
+                    command.write_text("original binary")
+                if state == "managed":
+                    library = root / "Cellar/openssl@4/library"
+                    library.parent.mkdir(parents=True)
+                    library.write_text("keep this library")
+                    command.symlink_to(library)
+                if state == "directory":
+                    command.mkdir()
+                script = r'''
+uname() { echo Darwin; }
+brew() {
+  case "$1" in
+    --prefix) echo "$RUNNER_TEMP" ;;
+    list) printf '%s\n' jq openssl@4 ;;
+    unlink) [ "$2" = openssl@4 ]; if [ -L "$RUNNER_TEMP/bin/openssl" ]; then rm "$RUNNER_TEMP/bin/openssl"; fi ;;
+    tap) printf '%s\n' aws/tap azure/bicep hashicorp/tap ;;
+    untap) [ "$2" = --force ]; case "$3" in aws/tap|azure/bicep|hashicorp/tap) : ;; *) return 1 ;; esac ;;
+    *) return 1 ;;
+  esac
+}
+''' + function + "\nprepare_macos_runner\n"
+                env = dict(os.environ, RUNNER_OS="macOS", RUNNER_TEMP=directory)
+                result = subprocess.run(["bash", "-eu", "-c", script], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, int(state == "directory"), result.stderr)
+                backups = list(root.glob("dotfiles-openssl.*/openssl"))
+                self.assertEqual(len(backups), int(state == "unmanaged"))
+                if state == "unmanaged":
+                    self.assertEqual(backups[0].read_text(), "original binary")
+                if state == "managed":
+                    self.assertEqual(library.read_text(), "keep this library")
+
+    def test_desktop_download_checksums(self):
+        source = (ROOT / "install.linux.sh").read_text()
+        function = re.search(r'^download_desktop_asset\(\).*?^}$', source, re.M | re.S)[0]
+        for state in ("valid", "mismatch", "missing", "unsafe-url", "http-error"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                script = r'''
+gh_api_get() { printf 'fixture\n%s' "$HTTP_STATUS"; }
+jq() { case "$*" in *browser_download_url*) echo "$ASSET_URL" ;; *) echo "$DIGEST" ;; esac; }
+curl() { printf 'download' >"$3"; }
+sha256sum() { cat >/dev/null; return "$CHECKSUM_STATUS"; }
+''' + function + '\ndownload_desktop_asset example/repo v1 font.zip "$DEST"\n'
+                env = dict(os.environ, DIGEST="" if state == "missing" else "sha256:" + "a" * 64,
+                           ASSET_URL="https://example.invalid/asset" if state == "unsafe-url" else
+                           "https://github.com/example/repo/releases/download/v1/font.zip",
+                           HTTP_STATUS="403" if state == "http-error" else "200",
+                           CHECKSUM_STATUS="1" if state == "mismatch" else "0",
+                           DEST=str(Path(directory) / "asset"))
+                result = subprocess.run(["bash", "-eu", "-c", script], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, state == "valid", result.stderr)
+
     def test_github_token_headers(self):
         source = (ROOT / "install.linux.sh").read_text()
         token_setup = re.search(r'^GH_API_TOKEN=.*?^GH_RATE_LIMITED=[^\n]*$', source, re.M | re.S)[0]
