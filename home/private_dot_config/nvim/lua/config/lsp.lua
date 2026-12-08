@@ -36,6 +36,7 @@ blink.setup({
             for _, item in ipairs(items) do
               item.label = item.label:upper()
               item.textEdit.newText = item.textEdit.newText:upper()
+              item.score_offset = 100
             end
           end
           return items
