@@ -3,6 +3,8 @@ require("lazydev").setup({ library = { { path = "${3rd}/luv/library", words = { 
 
 local blink = require("blink.cmp")
 blink.setup({
+  -- Keep the offline startup probe from downloading the native matcher.
+  fuzzy = { implementation = vim.env.NVIM_OFFLINE_CHECK and "lua" or nil },
   keymap = { preset = "enter", ["<CR>"] = { "select_and_accept", "fallback" } },
   completion = {
     list = { selection = { preselect = true, auto_insert = false } },

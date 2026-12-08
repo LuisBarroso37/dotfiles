@@ -1,0 +1,266 @@
+"""Exercise installer logic and startup checks without installing packages."""
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class InstallRegressions(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("nvim"), "Neovim is not installed yet")
+    def test_plugin_checkouts(self):
+        runner = (ROOT / "tests/install-neovim-plugins.sh").read_text()
+        lua = re.search(r"<<'LUA'\n(.*?)\nLUA", runner, re.S)[1]
+        for state in ("fresh", "complete", "missing", "interrupted", "modified", "untracked", "fetch-failure"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+
+                def git(*args):
+                    return subprocess.check_output(["git", *map(str, args)], text=True,
+                                                   stderr=subprocess.STDOUT).strip()
+
+                source = root / "fixture-source"
+                git("init", source)
+                (source / "plugin.lua").write_text("return {}\n")
+                git("-C", source, "add", ".")
+                git("-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "-c", "commit.gpgsign=false", "commit", "-m", "Fixture")
+                rev = git("-C", source, "rev-parse", "HEAD")
+                config = root / ".config/nvim"
+                (config / "lua/config").mkdir(parents=True)
+                plugins = {}
+                for name in ("one", "two"):
+                    src = f"https://example.invalid/{name}.git"
+                    plugins[name] = {"src": src, "rev": rev}
+                    checkout = root / f".local/share/nvim/site/pack/core/opt/{name}"
+                    if state == "fresh" or (name == "one" and state in ("missing", "fetch-failure")):
+                        continue
+                    args = ["clone", "--quiet"]
+                    if name == "one" and state in ("interrupted", "untracked"):
+                        args.append("--no-checkout")
+                    git(*args, source, checkout)
+                    git("-C", checkout, "remote", "set-url", "origin", src)
+                    if name == "one" and state == "modified":
+                        (checkout / "plugin.lua").write_text("user changes\n")
+                    if name == "one" and state == "untracked":
+                        (checkout / "notes.txt").write_text("user notes\n")
+                lock = root / "home/private_dot_config/nvim/nvim-pack-lock.json"
+                lock.parent.mkdir(parents=True)
+                lock.write_text(json.dumps({"plugins": plugins}))
+                (config / lock.name).write_text(lock.read_text())
+                (config / "lua/config/pack.lua").write_text(
+                    "vim.pack.add({{name='one',src='https://example.invalid/one.git'},"
+                    "{name='two',src='https://example.invalid/two.git'}}, {confirm=false})")
+                # Use local Git objects for fetches, while preserving the declared origin.
+                (root / "bin").mkdir()
+                wrapper = root / "bin/git"
+                wrapper.write_text('''#!/usr/bin/env bash
+if [ "$3" = fetch ]; then
+  if [ "$FORCE_FETCH_FAILURE" = 1 ]; then exit 1; fi
+  exec "$REAL_GIT" -C "$2" fetch --quiet --depth=1 "$FIXTURE_SOURCE" "$7"
+fi
+exec "$REAL_GIT" "$@"
+''')
+                wrapper.chmod(0o755)
+                mock = "vim.pack.add = function() error('unexpected batch download') end\n"
+                env = dict(os.environ, HOME=directory, XDG_CONFIG_HOME=str(root / ".config"),
+                           XDG_DATA_HOME=str(root / ".local/share"),
+                           PATH=str(root / "bin") + ":" + os.environ["PATH"],
+                           REAL_GIT=shutil.which("git"), FIXTURE_SOURCE=str(source),
+                           FORCE_FETCH_FAILURE="1" if state == "fetch-failure" else "0")
+                env.pop("NVIM_APPNAME", None)
+                result = subprocess.run(["nvim", "--headless", "-u", "NONE", "-i", "NONE",
+                                         "-l", "/dev/stdin", directory], input=mock + lua, env=env,
+                                        capture_output=True, text=True, timeout=30)
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, int(state in ("modified", "untracked", "fetch-failure")), output)
+                if state != "fetch-failure":
+                    for name in ("one", "two"):
+                        self.assertEqual(output.count("Provisioning " + name), 1, output)
+                self.assertEqual("Preserved interrupted clone" in output, state == "interrupted")
+                one = root / ".local/share/nvim/site/pack/core/opt/one"
+                if state == "interrupted":
+                    backups = list((one.parent.parent / "interrupted").glob("one-*"))
+                    self.assertEqual(len(backups), 1)
+                    self.assertTrue((backups[0] / ".git").is_dir())
+                if state in ("fresh", "missing", "interrupted"):
+                    self.assertEqual((one / "plugin.lua").read_text(), "return {}\n")
+                if state == "fetch-failure":
+                    self.assertIn("cannot fetch locked plugin: one", output)
+                    self.assertFalse(one.exists())
+                    self.assertEqual(len(list((one.parent.parent / "downloads").glob("one-*/.git"))), 1)
+                if state == "modified":
+                    self.assertEqual((one / "plugin.lua").read_text(), "user changes\n")
+                if state == "untracked":
+                    self.assertEqual((one / "notes.txt").read_text(), "user notes\n")
+
+    def test_worktrunk_runtime_fallback(self):
+        shared = (ROOT / "install.common.sh").read_text()
+        linux = (ROOT / "install.linux.sh").read_text()
+        functions = "\n".join(
+            re.search(rf"^{name}\(\).*?^}}$", source, re.M | re.S)[0]
+            for source, name in ((shared, "tool_bins"), (shared, "bin_name"),
+                                 (shared, "have_tool"), (linux, "tool_ok"),
+                                 (linux, "install_tool"))
+        )
+        script = functions + r'''
+LOG=/dev/null; PM=pacman; FAILED_PKGS=""; MISSING=(); calls=""; WT_STATUS=139
+wt() { return "$WT_STATUS"; }
+zsh() { return 139; }
+pkg_name() { echo "$1"; }; min_version() { :; }
+pm_install() { calls+="native "; }
+aur_name() { echo "$1"; }; aur_install() { calls+="aur "; return 1; }
+gh_release_repo() { echo max-sixty/worktrunk; }
+# A present but crashing Worktrunk must reach the release fallback.
+if have_tool worktrunk; then exit 1; fi
+have_tool zsh
+gh_release_install() { calls+="release "; WT_STATUS=0; }
+install_tool worktrunk
+[ "$calls" = "native aur release " ]
+have_tool worktrunk
+[ ${#MISSING[@]} -eq 0 ]
+# A working binary stays installed. Failed replacement stays unusable.
+calls=""; install_tool worktrunk; [ -z "$calls" ]
+WT_STATUS=139
+gh_release_install() { calls+="release "; return 1; }
+install_tool worktrunk
+[ ${#MISSING[@]} -eq 1 ]
+if have_tool worktrunk; then exit 1; fi
+'''
+        result = subprocess.run(["bash", "-eu", "-c", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_zsh_startup_failures(self):
+        source = (ROOT / "check.sh").read_text()
+        probe = re.search(r"^if command -v zsh.*?^fi$", source, re.M | re.S)[0]
+        script = r'''
+TIMEOUT_BIN=""; QUICK=1
+zsh() { :; }
+in_pty() { printf '%s' "$PROBE_OUTPUT"; return "$PROBE_STATUS"; }
+ok() { echo "OK:$*"; }; fail() { echo "FAIL:$*"; }
+warn() { echo "WARN:$*"; }; skip() { :; }
+''' + probe
+        for output, status, expected in (
+            ("", 0, "OK:zsh -i starts clean"),
+            ("startup notice", 0, "WARN:zsh interactive startup was not silent"),
+            ("parse error", 0, "FAIL:zsh interactive startup reported errors"),
+            ("qemu: uncaught target signal 11 (Segmentation fault) - core dumped", 0,
+             "FAIL:zsh interactive startup reported errors"),
+            ("Bus error", 0, "FAIL:zsh interactive startup reported errors"),
+            ("Illegal instruction", 0, "FAIL:zsh interactive startup reported errors"),
+            ("Aborted (core dumped)", 0, "FAIL:zsh interactive startup reported errors"),
+            ("", 139, "FAIL:zsh -i exited 139"),
+        ):
+            with self.subTest(output=output, status=status):
+                env = dict(os.environ, PROBE_OUTPUT=output, PROBE_STATUS=str(status))
+                result = subprocess.run(["bash", "-c", script], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+
+    def test_native_batch(self):
+        source = (ROOT / "install.linux.sh").read_text()
+        functions = "\n".join(
+            re.search(rf"^{name}\(\).*?^}}$", source, re.M | re.S)[0]
+            for name in ("pkg_name", "install_native_batch")
+        )
+        for manager, expected in (
+            ("apt", "xz-utils ncurses-bin ncurses-term"),
+            ("dnf", "xz ncurses"),
+            ("pacman", "xz ncurses"),
+        ):
+            for batch_fails in (False, True):
+                with self.subTest(manager=manager, batch_fails=batch_fails):
+                    script = functions + r'''
+PM="$1"; BATCH_FAIL="$2"; LOG=/dev/null
+exec 3>&1
+available() { printf '%s\n' xz-utils xz ncurses-bin ncurses-term ncurses; }
+apt-cache() { available; }; pacman() { available; }
+dnf() { [ "$4" = '%{name}\n' ] || return 1; available; }
+have_tool() { [ "$1" = neovim ]; }
+pm_install() { printf 'PACKAGES:%s\n' "$*" >&3; return "$BATCH_FAIL"; }
+install_native_batch neovim xz ncurses unavailable
+'''
+                    result = subprocess.run(
+                        ["bash", "-eu", "-c", script, "test", manager, str(int(batch_fails))],
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.count("PACKAGES:"), 1)
+                    self.assertIn("PACKAGES:" + expected + "\n", result.stdout)
+                    self.assertEqual("retrying missing tools" in result.stderr, batch_fails)
+
+    def test_individual_fallbacks(self):
+        source = (ROOT / "install.linux.sh").read_text()
+        function = re.search(r"^install_tool\(\).*?^}$", source, re.M | re.S)[0]
+        script = function + r'''
+LOG=/dev/null; PM=apt; FAILED_PKGS=""; MISSING=(); ready=""; calls=""
+pkg_name() { echo "$1"; }
+bin_name() { echo bash; }
+min_version() { [ "$1" != neovim ] || echo 9999; return 0; }
+tool_version() { echo 1.0; }
+tool_ok() { [ "$ready" = "$1" ]; }
+pm_install() { calls+="native "; return 1; }
+aur_name() { echo "$1"; }
+aur_install() { calls+="aur "; return 1; }
+gh_release_repo() { echo example/repo; }
+gh_release_install() { calls+="release "; ready="$1"; }
+install_tool unavailable
+[ "$calls" = "native aur release " ]
+[ ${#MISSING[@]} = 0 ]
+calls=""; ready=""
+install_tool neovim
+[ "$calls" = "release " ]
+[ -z "$FAILED_PKGS" ]
+'''
+        result = subprocess.run(["bash", "-eu", "-c", script], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_plugin_retries(self):
+        for succeed_on, expected_attempts, expected_status in ((3, 3, 0), (4, 3, 1), (1, 1, 0)):
+            with self.subTest(succeed_on=succeed_on), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / "tests").mkdir()
+                (root / "bin").mkdir()
+                config = root / ".config/nvim"
+                config.mkdir(parents=True)
+                lock = root / "home/private_dot_config/nvim/nvim-pack-lock.json"
+                lock.parent.mkdir(parents=True)
+                lock.write_text('{"plugins":{}}\n')
+                (config / lock.name).write_text(lock.read_text())
+                runner = root / "tests/install-neovim-plugins.sh"
+                runner.write_text((ROOT / "tests/install-neovim-plugins.sh").read_text())
+                nvim = root / "bin/nvim"
+                nvim.write_text('''#!/usr/bin/env bash
+cat >/dev/null
+count=0
+[ ! -f "$HOME/attempts" ] || count=$(cat "$HOME/attempts")
+count=$((count + 1)); echo "$count" >"$HOME/attempts"
+if [ "$count" -lt "$SUCCEED_ON" ]; then
+  echo 'changed by partial download' >"$XDG_CONFIG_HOME/nvim/nvim-pack-lock.json"
+  exit 1
+fi
+[ "$(<"$HOME/home/private_dot_config/nvim/nvim-pack-lock.json")" = "$(<"$XDG_CONFIG_HOME/nvim/nvim-pack-lock.json")" ]
+''')
+                nvim.chmod(0o755)
+                env = dict(os.environ, HOME=directory, XDG_CONFIG_HOME=str(root / ".config"),
+                           PATH=str(root / "bin") + ":" + os.environ["PATH"], SUCCEED_ON=str(succeed_on))
+                env.pop("NVIM_APPNAME", None)
+                result = subprocess.run(["bash", str(runner)], env=env, capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(int((root / "attempts").read_text()), expected_attempts)
+                self.assertEqual((config / lock.name).read_text(), lock.read_text())
+                (config / lock.name).write_text("existing drift")
+                result = subprocess.run(["bash", str(runner)], env=env, capture_output=True, text=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(int((root / "attempts").read_text()), expected_attempts)
+                self.assertEqual((config / lock.name).read_text(), "existing drift")
+
+
+if __name__ == "__main__":
+    unittest.main()

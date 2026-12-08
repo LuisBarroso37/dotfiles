@@ -1,0 +1,90 @@
+name: Dotfiles regressions
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Debian (apt)
+            distro: debian
+            image: docker.io/library/debian:trixie
+          - name: Fedora (dnf)
+            distro: fedora
+            image: registry.fedoraproject.org/fedora:latest
+          - name: Arch Linux (pacman)
+            distro: arch
+            image: docker.io/library/archlinux:latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install and test
+        env:
+          DISTRO: ${{ matrix.distro }}
+          IMAGE: ${{ matrix.image }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          docker run --rm -i --env GITHUB_TOKEN --volume "$PWD:/source:ro" "$IMAGE" bash -se -- "$DISTRO" <<'CONTAINER'
+          # Prepare a sudo user and the tools that check.sh uses.
+          case "$1" in
+            debian)
+              apt-get update
+              DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 ruby sudo
+              ;;
+            fedora)
+              dnf install -y ca-certificates python3 ruby rubygem-psych shadow-utils sudo /usr/bin/script
+              ;;
+            arch)
+              pacman -Syu --needed --noconfirm ca-certificates python ruby sudo
+              ;;
+          esac
+          useradd --create-home --shell /bin/bash dotfiles
+          echo 'dotfiles ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/dotfiles
+          chmod 0440 /etc/sudoers.d/dotfiles
+          sudo -Hu dotfiles --preserve-env=GITHUB_TOKEN bash -se <<'INSTALL'
+          export PATH="$HOME/.local/bin:$PATH"
+          export TERM=xterm-256color
+          mkdir -p "$HOME/.local/share/chezmoi"
+          cp -R /source/. "$HOME/.local/share/chezmoi/"
+           cd "$HOME/.local/share/chezmoi"
+            ./install.linux.sh </dev/null
+            unset GITHUB_TOKEN
+            python3 tests/install-regressions.py
+           bash tests/install-neovim-plugins.sh
+           NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          ./check.sh --offline
+          INSTALL
+          CONTAINER
+
+  macos:
+    name: macOS (Homebrew)
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Install and test on macOS
+        run: |
+          HOME="$(mktemp -d "$RUNNER_TEMP/dotfiles-home.XXXXXX")"
+          export HOME XDG_CONFIG_HOME="$HOME/.config" TERM=xterm-256color
+          # Public downloads do not need the macOS Keychain helper.
+          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.helper GIT_CONFIG_VALUE_0=""
+           export GIT_TERMINAL_PROMPT=0
+            brew install coreutils
+          # A hosted runner cannot test desktop preferences or Touch ID.
+            DOTFILES_SKIP_MACOS_SETTINGS=1 ./install.sh </dev/null
+            python3 tests/install-regressions.py
+           bash tests/install-neovim-plugins.sh
+           NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          PATH="/Applications/Ghostty.app/Contents/MacOS:$PATH" ./check.sh --offline

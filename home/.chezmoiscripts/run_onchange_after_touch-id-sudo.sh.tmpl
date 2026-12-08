@@ -3,6 +3,7 @@
 #!/bin/sh
 # Touch ID for sudo. macOS updates keep /etc/pam.d/sudo_local (they reset /etc/pam.d/sudo).
 set -eu
+[ "${DOTFILES_SKIP_MACOS_SETTINGS:-}" != 1 ] || exit 0
 file=/etc/pam.d/sudo_local
 tid='auth       sufficient     pam_tid.so'
 want=$tid

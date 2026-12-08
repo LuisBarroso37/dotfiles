@@ -211,7 +211,7 @@ if command -v zsh >/dev/null 2>&1; then
   # shell, so it must not depend on the shell it is testing to sanitise itself.
   export SHELL_SESSIONS_DISABLE=1
   pty_cmd=(zsh -i -c exit)
-  [ -n "$TIMEOUT_BIN" ] && pty_cmd=("$TIMEOUT_BIN" -k 5 30 "${pty_cmd[@]}")
+  [ -n "$TIMEOUT_BIN" ] && pty_cmd=("$TIMEOUT_BIN" --foreground -k 5 30 "${pty_cmd[@]}")
   zsh_out="$(in_pty "${pty_cmd[@]}")"
   zsh_rc=$?
   # Strip CRs, ANSI escapes, and the `^D` that script(1) echoes when the shell
@@ -220,7 +220,7 @@ if command -v zsh >/dev/null 2>&1; then
     | sed $'s/\033\[[0-9;?]*[a-zA-Z]//g' | sed 's/\^D//g' \
     | grep -v '^[[:space:]]*$' || true)"
   zsh_errs="$(printf '%s\n' "$zsh_clean" \
-    | grep -iE 'not found|no such file|parse error|bad pattern|permission denied|insecure director|error:|failed|cannot' || true)"
+    | grep -iE 'not found|no such file|parse error|bad pattern|permission denied|insecure director|error:|failed|cannot|segmentation fault|bus error|illegal instruction|core dumped' || true)"
   if [ "$zsh_rc" -eq 124 ]; then
     fail "zsh -i hung (killed after 30s)"
   elif [ "$zsh_rc" -ne 0 ]; then
@@ -364,8 +364,9 @@ LUA
     # branch below and grepped an empty file: a clean "nvim loads without errors"
     # for a probe that never started. An unexpected status is now a failure, not a
     # pass.
+    # --foreground lets Neovim read the terminal without being stopped by SIGTTIN.
     nv_cmd=(nvim -S "$probe" -i NONE)
-    [ -n "$TIMEOUT_BIN" ] && nv_cmd=("$TIMEOUT_BIN" -k 5 60 "${nv_cmd[@]}")
+    [ -n "$TIMEOUT_BIN" ] && nv_cmd=("$TIMEOUT_BIN" --foreground -k 5 60 "${nv_cmd[@]}")
     in_pty "${nv_cmd[@]}" >/dev/null 2>&1
     nv_rc=$?
     unset NVIM_PROBE_OUT
@@ -616,7 +617,7 @@ if [ -f "$DOTFILES/install.common.sh" ]; then
     # verify list, so a machine missing it still reports a clean install.
     #
     # This loop needs have_tool, which install.common.sh defines: it knows about
-    # tools that ship under either of two binary names (sevenzip → 7zz or 7z).
+    # tools that ship under either of two binary names (fd → fd or fdfind).
     # It used to sit outside this block and guard itself with
     # `command -v have_tool || type have_tool`, which was two mistakes in one
     # line. `command -v` already resolves shell functions, so the `type` half
@@ -748,7 +749,7 @@ criterion "C8 — script syntax and lint"
 
 # check.sh is excluded from the bash -n loop: a running script can't usefully
 # check its own syntax — if we got here, bash already parsed it successfully.
-for f in install.sh install.common.sh install.linux.sh; do
+for f in install.sh install.common.sh install.linux.sh tests/*.sh; do
   [ -f "$f" ] || continue
   if bash -n "$f" 2>/dev/null; then
     ok "bash -n $f"
@@ -767,7 +768,7 @@ fi
 # Only files that exist — naming a missing file makes shellcheck emit an error
 # about the file itself, which then reads as "the repo has lint findings".
 sc_files=""
-for f in install.sh install.common.sh install.linux.sh check.sh; do
+for f in install.sh install.common.sh install.linux.sh check.sh tests/*.sh; do
   [ -f "$f" ] && sc_files="$sc_files $f"
 done
 

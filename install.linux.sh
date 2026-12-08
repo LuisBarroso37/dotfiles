@@ -125,31 +125,14 @@ pkg_name() { # map a tool to this PM's package name (differences are the excepti
   # on purpose, so nothing here may contain a space inside a single package name.
   case "$1" in
     fd)          case "$PM" in apt|dnf) echo "fd-find" ;; *) echo "fd" ;; esac ;;
+    xz)          case "$PM" in apt) echo "xz-utils" ;; *) echo "xz" ;; esac ;;
     # Arch ships GitHub's CLI as github-cli, not gh.
     gh)          case "$PM" in pacman) echo "github-cli" ;; *) echo "gh" ;; esac ;;
-    # apt keeps p7zip-full which on Debian 13+ pulls 7zip transitionally.
-    sevenzip)    case "$PM" in apt) echo "p7zip-full" ;; *) echo "7zip" ;; esac ;;
-    poppler)     case "$PM" in pacman) echo "poppler" ;; *) echo "poppler-utils" ;; esac ;;
-    imagemagick) case "$PM" in dnf) echo "ImageMagick" ;; *) echo "imagemagick" ;; esac ;;
     shellcheck)  case "$PM" in dnf) echo "ShellCheck" ;; *) echo "shellcheck" ;; esac ;;
-    # Fedora names its packaged build ffmpeg-free, not ffmpeg.
-    ffmpeg)      case "$PM" in dnf) echo "ffmpeg-free" ;; *) echo "ffmpeg" ;; esac ;;
     # ncurses-bin provides tic. ncurses-term covers older apt releases that need
     # it for tmux-256color.
     ncurses)     case "$PM" in apt) echo "ncurses-bin ncurses-term" ;; *) echo "ncurses" ;; esac ;;
     *)           echo "$1" ;;
-  esac
-}
-
-# Binary aliases live in install.common.sh. ImageMagick 6 counts as installed,
-# but yazi's HEIC/AVIF/JXL previews require magick, so report the limitation.
-tool_note() {
-  case "$1" in
-    imagemagick)
-      if ! command -v magick >/dev/null 2>&1 && command -v convert >/dev/null 2>&1; then
-        printf ' (ImageMagick 6 — no magick binary; yazi HEIC/AVIF/JXL previews unavailable)'
-      fi ;;
-    *) : ;;
   esac
 }
 
@@ -178,8 +161,39 @@ case "$PM" in
   *)      : ;;  # pacman: no refresh, since -Sy without -u is a partial upgrade
 esac
 
+# Install available native packages together; install_tool retains every fallback.
+TOOLS=(
+  curl unzip xz bzip2 zsh tmux chezmoi neovim ripgrep fzf zoxide bat fd
+  gh lazygit git-delta starship atuin yazi carapace sesh herdr worktrunk
+  mise shellcheck ncurses fontconfig wl-clipboard xclip
+)
+install_native_batch() {
+  local available tool pkg
+  local packages=()
+  case "$PM" in
+    apt) available="$(apt-cache pkgnames 2>>"$LOG")" ;;
+    dnf) available="$(dnf repoquery --available --queryformat '%{name}\n' 2>>"$LOG")" ;;
+    pacman) available="$(pacman -Slq 2>>"$LOG")" ;;
+  esac || {
+    echo "!! Could not list native packages; using individual installs (see $LOG)." >&2
+    return 0
+  }
+  for tool in "$@"; do
+    have_tool "$tool" && continue
+    for pkg in $(pkg_name "$tool"); do
+      if grep -Fxq "$pkg" <<<"$available"; then packages+=("$pkg"); fi
+    done
+  done
+  [ ${#packages[@]} -gt 0 ] || return 0
+  echo "==> Installing native packages in one batch"
+  if ! pm_install "${packages[@]}" >>"$LOG" 2>&1; then
+    echo "!! Native batch did not complete; retrying missing tools individually (see $LOG)." >&2
+  fi
+}
+install_native_batch git jq "${TOOLS[@]}"
+
 # Git 2.36 introduced the remote URL rules used by the work identity. It also
-# supports the shared zdiff3 merge setting. Check before installing other tools.
+# supports the shared zdiff3 merge setting. Check before release downloads and deployment.
 if ! command -v git >/dev/null 2>&1; then
   pm_install git >>"$LOG" 2>&1 || true
 fi
@@ -524,7 +538,7 @@ install_tool() {
   printf '   %-13s ' "$tool"
 
   if tool_ok "$tool"; then
-    echo "✓ already installed$(tool_note "$tool")"
+    echo "✓ already installed"
     return 0
   fi
 
@@ -545,7 +559,7 @@ install_tool() {
   # Require a usable binary after each install. Split pkg_name's multi-package results deliberately.
   # shellcheck disable=SC2086  # deliberate word splitting of the package list
   if { echo "### $PM: $tool ($pkg)"; pm_install $pkg; } >>"$LOG" 2>&1 && tool_ok "$tool"; then
-    echo "✓ $pkg$(tool_note "$tool")"
+    echo "✓ $pkg"
   elif { echo "### AUR: $tool ($(aur_name "$tool"))"; aur_install "$(aur_name "$tool")"; } >>"$LOG" 2>&1 && tool_ok "$tool"; then
     echo "✓ $(aur_name "$tool") (AUR)"
   elif { echo "### GitHub releases: $tool"; gh_release_install "$tool"; } >>"$LOG" 2>&1 && tool_ok "$tool"; then
@@ -562,16 +576,10 @@ install_tool() {
   fi
 }
 
-# Git and jq are already installed. Install curl and unzip before downloads.
+# Git and jq are already installed. Install curl and archive tools before downloads.
 # zsh is required. Install both clipboard providers to cover Wayland and X11.
-# The last four tools provide yazi previews.
 echo "==> Installing tools (best-effort; details in $LOG)"
-for tool in \
-  curl unzip zsh tmux chezmoi neovim ripgrep fzf zoxide bat fd \
-  gh lazygit git-delta starship atuin yazi carapace sesh herdr worktrunk \
-  mise shellcheck ncurses fontconfig wl-clipboard xclip \
-  ffmpeg sevenzip poppler imagemagick
-do
+for tool in "${TOOLS[@]}"; do
   install_tool "$tool"
 done
 
@@ -689,10 +697,6 @@ hint() {
     zsh)       echo "REQUIRED — none of these dotfiles load without it" ;;
     chezmoi)   echo "REQUIRED — no config is deployed without it. GitHub releases: twpayne/chezmoi" ;;
     mise)      echo "GitHub releases: https://github.com/jdx/mise/releases" ;;
-    sevenzip)  echo "yazi archive previews only" ;;
-    poppler)   echo "yazi PDF previews only" ;;
-    imagemagick) echo "yazi HEIC/AVIF/JXL previews only" ;;
-    ffmpeg)    echo "yazi video previews only" ;;
     # check.sh uses shellcheck to lint the install scripts.
     shellcheck) echo "used to lint these install scripts (and by check.sh) — not needed at runtime" ;;
     # Wayland and X11 halves of the same job. One of the two is enough; which one

@@ -78,6 +78,8 @@ local function run()
   local lua = write("fold.lua", "if true then\n  print('fold')\nend")
   vim.cmd.edit(lua)
   assert(vim.wo.foldmethod == "expr" and vim.wo.foldlevel == 99)
+  -- Tree-sitter computes folds asynchronously; wait before trying to close one.
+  assert(vim.wait(5000, function() return vim.fn.foldlevel(1) > 0 end), "Lua fold did not become available")
   vim.cmd.normal({ args = { "zc" }, bang = true })
   assert(vim.fn.foldclosed(1) == 1)
 end

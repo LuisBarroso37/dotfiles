@@ -3,6 +3,7 @@
 # macOS settings that differ from the default. chezmoi runs this again when the file changes.
 # Removing a line does not reset the setting: macOS keeps the last value.
 set -eu
+[ "${DOTFILES_SKIP_MACOS_SETTINGS:-}" != 1 ] || exit 0
 
 # Dock tile for an app or a folder, in the format that the Dock stores.
 app() {

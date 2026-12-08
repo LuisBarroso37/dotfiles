@@ -37,7 +37,6 @@ fi
 : "${FAILED_PKGS:=}"
 
 # Accepted binary names for both installers, primary first and space-separated.
-# Homebrew uses 7zz, Linux uses 7z. ImageMagick 6 provides convert, not magick.
 # Debian renames fd/bat to fdfind/batcat. wl-clipboard provides wl-copy.
 # Tools whose binary matches their package name need no entry.
 tool_bins() {
@@ -46,9 +45,6 @@ tool_bins() {
     ripgrep)      echo "rg" ;;
     git-delta)    echo "delta" ;;
     worktrunk)    echo "wt" ;;
-    sevenzip)     echo "7zz 7z" ;;
-    poppler)      echo "pdftoppm" ;;
-    imagemagick)  echo "magick convert" ;;
     ncurses)      echo "tic" ;;
     fontconfig)   echo "fc-cache" ;;
     fd)           echo "fd fdfind" ;;
@@ -68,7 +64,10 @@ bin_name() {
 have_tool() {
   local b
   for b in $(tool_bins "$1"); do
-    command -v "$b" >/dev/null 2>&1 && return 0
+    command -v "$b" >/dev/null 2>&1 || continue
+    # The Arch Worktrunk build can crash under emulation; allow the release fallback.
+    if [ "$1" = worktrunk ]; then "$b" --version >/dev/null 2>&1 || continue; fi
+    return 0
   done
   return 1
 }
@@ -156,12 +155,7 @@ verify_install() {
 
   for tool in zsh tmux chezmoi neovim ripgrep fzf zoxide bat fd gh lazygit \
               git-delta starship atuin yazi carapace sesh herdr worktrunk mise jq; do
-    have_tool "$tool" || { echo "   ✗ missing binary: $(bin_name "$tool") ($tool)"; _fail=1; }
-  done
-
-  # Missing preview backends only warn, since yazi works without previews.
-  for tool in ffmpeg sevenzip poppler imagemagick; do
-    have_tool "$tool" || echo "   ! yazi preview backend missing: $tool (previews only)"
+    have_tool "$tool" || { echo "   ✗ missing or unusable binary: $(bin_name "$tool") ($tool)"; _fail=1; }
   done
 
   # Missing script linting only warns, since runtime configuration does not need it.

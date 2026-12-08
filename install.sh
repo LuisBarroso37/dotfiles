@@ -36,7 +36,6 @@ fi
 echo "==> Installing packages"
 
 # Keep an array so failed installs can retry each formula separately.
-# The last four provide yazi previews. Plain variants avoid unnecessary dependencies.
 # Machine-specific toolchains belong in install.local.sh.
 _formulae=(
   neovim
@@ -60,10 +59,6 @@ _formulae=(
   herdr
   worktrunk
   shellcheck
-  ffmpeg
-  sevenzip
-  poppler
-  imagemagick
 )
 
 # Homebrew stops at the first failure. Retry every formula and continue to chezmoi.
