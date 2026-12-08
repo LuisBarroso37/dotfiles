@@ -30,6 +30,17 @@ blink.setup({
     providers = {
       lsp = { timeout_ms = 150 },
       lazydev = { name = "LazyDev", module = "lazydev.integrations.blink", score_offset = 100 },
+      omni = {
+        transform_items = function(ctx, items)
+          if vim.bo[ctx.bufnr].omnifunc == "sqlcomplete#Complete" then
+            for _, item in ipairs(items) do
+              item.label = item.label:upper()
+              item.textEdit.newText = item.textEdit.newText:upper()
+            end
+          end
+          return items
+        end,
+      },
     },
   },
 })
