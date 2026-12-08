@@ -78,6 +78,8 @@ jobs:
       - name: Install and test on macOS
         run: |
           bash tests/prepare-macos-runner.sh
+          # CoreText and Fontconfig both see system fonts despite the isolated HOME.
+          export HOMEBREW_CASK_OPTS="--fontdir=/Library/Fonts"
           HOME="$(mktemp -d "$RUNNER_TEMP/dotfiles-home.XXXXXX")"
           export HOME XDG_CONFIG_HOME="$HOME/.config" TERM=xterm-256color
           # Public downloads do not need the macOS Keychain helper.

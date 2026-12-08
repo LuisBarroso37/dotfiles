@@ -6,12 +6,30 @@ import re
 import shutil
 import subprocess
 import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstallRegressions(unittest.TestCase):
+    def test_macos_runner_font_directory(self):
+        workflow = (ROOT / ".github/workflows/dotfiles.yml").read_text()
+        setup = textwrap.dedent(workflow.rsplit("run: |\n", 1)[1])
+        setup = setup.split("# Public downloads", 1)[0]
+        setup = setup.replace("bash tests/prepare-macos-runner.sh", ":")
+        with tempfile.TemporaryDirectory() as directory:
+            home = Path(directory) / "runner home"
+            home.mkdir()
+            env = dict(os.environ, HOME=str(home), RUNNER_TEMP=directory, HOMEBREW_CASK_OPTS="")
+            script = setup + '\nprintf "%s\\n%s\\n%s\\n" "$HOME" "$XDG_CONFIG_HOME" "$HOMEBREW_CASK_OPTS"\n'
+            result = subprocess.run(["bash", "-eu", "-c", script], env=env,
+                                    capture_output=True, text=True, check=True)
+            isolated_home, config, cask_options = result.stdout.splitlines()
+            self.assertNotEqual(isolated_home, str(home))
+            self.assertEqual(config, isolated_home + "/.config")
+            self.assertEqual(cask_options, "--fontdir=/Library/Fonts")
+
     def test_macos_runner_openssl_backup(self):
         source = (ROOT / "tests/prepare-macos-runner.sh").read_text()
         function = re.search(r'^prepare_macos_runner\(\).*?^}$', source, re.M | re.S)[0]
