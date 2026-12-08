@@ -12,6 +12,38 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstallRegressions(unittest.TestCase):
+    def test_github_token_headers(self):
+        source = (ROOT / "install.linux.sh").read_text()
+        token_setup = re.search(r'^GH_API_TOKEN=.*?^GH_RATE_LIMITED=[^\n]*$', source, re.M | re.S)[0]
+        request = re.search(r'^gh_api_get\(\).*?^}$', source, re.M | re.S)[0]
+        script = r'''
+gh() { return 1; }
+''' + token_setup + "\n" + request + r'''
+[ "$GH_API_TOKEN" = "$EXPECTED_TOKEN" ]
+curl() {
+  if [ -n "$EXPECTED_TOKEN" ]; then
+    [ "$4" = --config ] && [ "$5" = - ]
+    IFS= read -r header
+    [ "$header" = "header = \"Authorization: Bearer $EXPECTED_TOKEN\"" ]
+  else
+    [ "$4" = https://example.invalid ]
+  fi
+}
+gh_api_get https://example.invalid
+'''
+        for token, accepted in (
+            ("ghp_example123", True),
+            ("ghs_123_eyJhbGciOiJSUzI1NiJ9.payload-with_underscore.signature", True),
+            ('bad"token', False), ("bad\\token", False),
+            ("bad token", False), ("bad\nheader", False), ("bad\rheader", False),
+        ):
+            with self.subTest(accepted=accepted):
+                env = dict(os.environ, GITHUB_TOKEN=token, EXPECTED_TOKEN=token if accepted else "")
+                result = subprocess.run(["bash", "-eu", "-c", script], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertNotIn(token, result.stdout + result.stderr)
+
     @unittest.skipUnless(shutil.which("nvim"), "Neovim is not installed yet")
     def test_plugin_checkouts(self):
         runner = (ROOT / "tests/install-neovim-plugins.sh").read_text()

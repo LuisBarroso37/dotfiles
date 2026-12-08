@@ -46,15 +46,15 @@ LOG="$(mktemp)"
 MISSING=()     # tools no repo could provide → reported at the end with a recipe
 UNVERIFIED=()  # GitHub-release downloads no upstream checksum covered → also reported
 
-# Use a token when available to raise GitHub's API limit from 60 to 5000 requests/hour.
+# Use a token when available to raise GitHub's unauthenticated API limit.
 GH_API_TOKEN="${GITHUB_TOKEN:-${GH_TOKEN:-}}"
 if [ -z "$GH_API_TOKEN" ] && command -v gh >/dev/null 2>&1; then
   GH_API_TOKEN="$(gh auth token --hostname github.com 2>/dev/null || true)"
 fi
-# Reject characters that cannot be safely interpolated into curl's quoted header.
+# Allow GitHub's JWT token format, but reject unsafe curl header characters.
 case "$GH_API_TOKEN" in
   "") ;;
-  *[!A-Za-z0-9_]*)
+  *[!A-Za-z0-9_.-]*)
     echo "!! ignoring a GitHub token containing unexpected characters" >&2
     GH_API_TOKEN="" ;;
 esac
