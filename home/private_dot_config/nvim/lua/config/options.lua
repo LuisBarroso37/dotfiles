@@ -2,6 +2,8 @@ vim.g.mapleader = " "
 vim.g.maplocalleader = "\\"
 vim.g.loaded_netrwPlugin = 1
 vim.g.markdown_recommended_style = 0
+vim.g.omni_sql_default_compl_type = "syntax"
+vim.g.omni_sql_ignorecase = 1
 vim.g.omni_sql_no_default_maps = true
 
 local opt = vim.opt

@@ -73,6 +73,10 @@ vim.api.nvim_create_autocmd("FileType", {
   group = group,
   callback = function(event)
     pcall(vim.treesitter.start, event.buf)
+    if event.match == "sql" then
+      -- SQL keyword completion reads Vim syntax groups.
+      vim.bo[event.buf].syntax = "sql"
+    end
   end,
 })
 vim.api.nvim_create_autocmd({ "FileType", "BufWinEnter" }, {

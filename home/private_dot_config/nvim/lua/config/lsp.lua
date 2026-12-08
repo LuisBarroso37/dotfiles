@@ -25,6 +25,7 @@ blink.setup({
   sources = {
     per_filetype = {
       lua = { inherit_defaults = true, "lazydev" },
+      sql = { inherit_defaults = true, "omni" },
     },
     providers = {
       lsp = { timeout_ms = 150 },
