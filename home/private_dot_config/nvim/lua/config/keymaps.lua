@@ -9,8 +9,6 @@ vim.keymap.set("n", "N", "'nN'[v:searchforward].'zzzv'", { expr = true, desc = "
 -- To paste over a selection without changing the register, use `P` in Visual mode.
 vim.keymap.set({ "n", "v" }, "<leader>d", [["_d]], { desc = "Delete to black hole register" })
 
-vim.keymap.set("n", "<leader>gL", "<cmd>.DiffviewFileHistory<cr>", { desc = "History: current line" })
-
 -- Yank relative path to system clipboard
 vim.keymap.set("n", "<leader>yp", function()
   vim.fn.setreg("+", vim.fn.expand("%:."))

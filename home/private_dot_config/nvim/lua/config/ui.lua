@@ -28,8 +28,8 @@ require("catppuccin").setup({
 })
 vim.cmd.colorscheme("catppuccin-mocha")
 
-function _G.CloseDiffviewTab()
-  vim.cmd.DiffviewClose()
+function _G.CloseDiffBanditTab()
+  vim.cmd.DiffBanditClose()
 end
 
 require("bufferline").setup({
@@ -42,8 +42,7 @@ require("bufferline").setup({
         if #vim.api.nvim_list_tabpages() < 2 then
           return
         end
-        -- Native tab close can fail before Diffview can clean up its windows.
-        local close = require("diffview.lib").get_current_view() and "%@v:lua.CloseDiffviewTab@" or "%999X"
+        local close = require("diffbandit").is_running({ panel = true }) and "%@v:lua.CloseDiffBanditTab@" or "%999X"
         return { { text = close .. "  %X", link = "BufferLineTabClose" } }
       end,
     },

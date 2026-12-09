@@ -23,7 +23,7 @@ vim.pack.add({
   gh("MagicDuck/grug-far.nvim"),
   gh("lewis6991/gitsigns.nvim"),
   gh("petertriho/nvim-scrollbar"),
-  gh("dlyongemallo/diffview-plus.nvim"),
+  gh("CoreyKaylor/diffbandit.nvim"),
   gh("stevearc/conform.nvim"),
   gh("mfussenegger/nvim-lint"),
   gh("mason-org/mason.nvim"),
