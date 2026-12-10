@@ -78,6 +78,12 @@ function ConformFormatExpr()
 end
 vim.o.formatexpr = "v:lua.ConformFormatExpr()"
 
+local function report_format_error(err)
+  if err then
+    vim.notify(err, vim.log.levels.ERROR)
+  end
+end
+
 local function format(buf)
   -- Run ESLint fixes independently, even when Prettier is available.
   if #vim.lsp.get_clients({ bufnr = buf, name = "eslint", method = "textDocument/formatting" }) > 0 then
@@ -87,9 +93,10 @@ local function format(buf)
       lsp_format = "prefer",
       name = "eslint",
       timeout_ms = vim.g.eslint_format_timeout_ms,
-    })
+      quiet = true,
+    }, report_format_error)
   end
-  conform.format({ bufnr = buf, filter = exclude_eslint })
+  conform.format({ bufnr = buf, filter = exclude_eslint, quiet = true }, report_format_error)
 end
 
 local function format_enabled(buf)
@@ -163,6 +170,11 @@ lint.linters.golangcilint = function()
   return vim.tbl_extend("force", linter, {
     parser = function(output, bufnr, cwd)
       local diagnostics = parse(output, bufnr, cwd)
+      for _, diagnostic in ipairs(diagnostics) do
+        if diagnostic.source == "typecheck" then
+          diagnostic.severity = vim.diagnostic.severity.ERROR
+        end
+      end
       local report = output ~= "" and vim.json.decode(output).Report
       local message = type(report) == "table" and report.Error
       if type(message) == "string" and message ~= "" then
