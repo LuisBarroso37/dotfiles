@@ -294,7 +294,8 @@ nvim_pack_ready() (
   entries="$(nvim_lock_entries "$nvim_config/nvim-pack-lock.json" 2>/dev/null)" || return 1
   [ "$(LC_ALL=C sort <<<"$specs")" = "$(cut -d ' ' -f 1,2 <<<"$entries" | LC_ALL=C sort)" ] || return 1
   while read -r name src; do
-    [ -n "$src" ] && [ -e "$pack_dir/$name/.git" ] || return 1
+    # vim.pack treats symlinked checkouts as corrupt, even if they contain .git.
+    [ -n "$src" ] && [ ! -L "$pack_dir/$name" ] && [ -e "$pack_dir/$name/.git" ] || return 1
   done <<<"$specs"
   # vim.pack repairs the lockfile if it sees extra or incomplete checkouts.
   cd "$pack_dir" || return 1
@@ -372,6 +373,8 @@ LUA
     unset NVIM_PROBE_OUT
     if [ "$nv_rc" -eq 124 ]; then
       fail "nvim did not exit within 60s (config may be prompting or hung)"
+    elif [ "$nv_rc" -ne 0 ]; then
+      fail "nvim plugin-load probe exited $nv_rc"
     elif ! grep -q '^PROBE-COMPLETED$' "$out" 2>/dev/null; then
       fail "nvim probe never completed (exit $nv_rc) — it did not reach its own exit path"
     else

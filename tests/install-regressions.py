@@ -297,6 +297,58 @@ warn() { echo "WARN:$*"; }; skip() { :; }
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(expected, result.stdout)
 
+    def test_neovim_pack_ready(self):
+        source = (ROOT / "check.sh").read_text()
+        ready = re.search(r"^nvim_pack_ready\(\) \(.*?^\)$", source, re.M | re.S)[0]
+        script = r'''
+nvim_config="$1/config"; pack_dir="$1/pack"
+nvim_pack_specs() { echo 'fixture https://example.invalid/fixture.git'; }
+nvim_lock_entries() { echo 'fixture https://example.invalid/fixture.git abc'; }
+''' + ready + "\nnvim_pack_ready\n"
+        for layout in ("checkout", "worktree", "symlink"):
+            with self.subTest(layout=layout), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                config = root / "config/lua/config"
+                config.mkdir(parents=True)
+                (config / "pack.lua").touch()
+                pack = root / "pack"
+                pack.mkdir()
+                checkout = pack / "fixture"
+                checkout_dir = root / "fixture" if layout == "symlink" else checkout
+                checkout_dir.mkdir()
+                if layout == "worktree":
+                    (checkout_dir / ".git").write_text("gitdir: ../../repo/.git/worktrees/fixture\n")
+                else:
+                    (checkout_dir / ".git").mkdir()
+                if layout == "symlink":
+                    checkout.symlink_to(checkout_dir)
+                result = subprocess.run(["bash", "-uo", "pipefail", "-c", script, "test", directory],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, int(layout == "symlink"), result.stderr)
+
+    def test_neovim_plugin_load_probe(self):
+        source = (ROOT / "check.sh").read_text()
+        probe = re.search(r'^  if \[ "\$QUICK" -eq 1 \]; then\n    skip "nvim plugin-load probe".*?^  fi$',
+                          source, re.M | re.S)[0]
+        script = r'''
+QUICK=0; TIMEOUT_BIN=fixture
+in_pty() { printf '%s\n' "$PROBE_OUTPUT" >"$NVIM_PROBE_OUT"; return "$PROBE_STATUS"; }
+ok() { echo "OK:$*"; }; fail() { echo "FAIL:$*"; }
+detail() { :; }; pkill() { :; }
+''' + probe
+        for status, output, expected in (
+            (0, "PROBE-COMPLETED", "OK:nvim loads without errors (pty, plugins loaded)"),
+            (1, "PROBE-COMPLETED", "FAIL:nvim plugin-load probe exited 1"),
+            (124, "PROBE-COMPLETED", "FAIL:nvim did not exit within 60s (config may be prompting or hung)"),
+            (0, "", "FAIL:nvim probe never completed (exit 0) — it did not reach its own exit path"),
+        ):
+            with self.subTest(status=status, output=output):
+                env = dict(os.environ, PROBE_OUTPUT=output, PROBE_STATUS=str(status))
+                result = subprocess.run(["bash", "-uo", "pipefail", "-c", script], env=env,
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip(), expected)
+
     def test_native_batch(self):
         source = (ROOT / "install.linux.sh").read_text()
         functions = "\n".join(
