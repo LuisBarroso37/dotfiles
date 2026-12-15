@@ -21,7 +21,9 @@
 # The DCP plugin recreates this with only its $schema line when it is missing.
 .config/opencode/dcp.jsonc
 # Trellis generates its plugin with an absolute path to its helper.
-.config/opencode/plugins
+.config/opencode/plugins/*
+!.config/opencode/plugins/simple-english.js
+.config/opencode/**/__pycache__
 # These skills carry client material, so they stay on the work machine only.
 .config/opencode/skills/create-mr
 .config/opencode/skills/show-your-work
