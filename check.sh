@@ -180,9 +180,7 @@ printf '%s%s%s\n' "$C_BOLD" "check.sh — $DOTFILES @ $(git rev-parse --short HE
 # ---------------------------------------------------------------------------
 # C2 — Startup health is silent
 # ---------------------------------------------------------------------------
-# An interactive shell, an editor and a multiplexer that all load without a
-# single word on stderr. This is the check that catches the most regressions per
-# line, because almost every config mistake announces itself here first.
+# Start the shell and editor, and make sure tmux can parse its configuration.
 
 criterion "C2 — startup health"
 
@@ -382,7 +380,7 @@ LUA
       # artefact of script(1), raised on a healthy config, so it is exempt. Any
       # other E-code is real.
       msgs="$(grep -iE '^(E[0-9]+:|.*\berror\b|.*stack traceback)' "$out" 2>/dev/null \
-        | grep -v 'E1568' || true)"
+        | grep -v '^E1568: Terminal did not respond to DSR request for ' || true)"
       if [ -n "$msgs" ]; then
         fail "nvim reported errors on load"
         printf '%s\n' "$msgs" | head -20 | sed 's/^/      /'
@@ -400,14 +398,20 @@ LUA
   if [ "$OFFLINE" -eq 1 ]; then unset NVIM_OFFLINE_CHECK; fi
 fi
 
+tmux_config_check() (
+  # Keep the socket path short for the Unix socket limit on macOS.
+  dir="$(mktemp -d /tmp/dotfiles-tmux.XXXXXX)" || return 1
+  export TMUX=
+  trap 'tmux -S "$dir/s" kill-server >/dev/null 2>&1; rm -f "$dir/s" "$dir/s.lock"; rmdir "$dir"' EXIT
+  # Explicitly source the file so parse errors reach the CLI. Do not run TPM.
+  tmux -S "$dir/s" -f /dev/null start-server \; set -g exit-empty off \; source-file -n "$1"
+)
+
 if command -v tmux >/dev/null 2>&1; then
-  # A throwaway socket (-L) so this cannot touch live sessions. Never use
-  # source-file against the default socket here.
-  tmux_out="$(tmux -f "$DOTFILES/home/private_dot_config/tmux/tmux.conf" -L dotfiles_check \
-    start-server \; kill-server 2>&1)"
+  tmux_out="$(tmux_config_check "$DOTFILES/home/private_dot_config/tmux/tmux.conf" 2>&1)"
   tmux_rc=$?
   if [ "$tmux_rc" -ne 0 ] || [ -n "$tmux_out" ]; then
-    fail "tmux.conf produced messages on load (exit $tmux_rc)"
+    fail "tmux.conf syntax check failed (exit $tmux_rc)"
     printf '%s\n' "$tmux_out" | head -20 | sed 's/^/      /'
   else
     ok "tmux.conf parses clean ($(tmux -V))"
@@ -510,6 +514,25 @@ else
   else
     ok "fresh install with empty work data wrote $(find "$fresh/home" -type f | grep -c .) files"
 
+    rex_conf="$fresh/home/.config/rex/init.lua"
+    if rex_out="$(nvim --clean --headless -i NONE -l tests/rex-regressions.lua "$rex_conf" 2>&1)"; then
+      ok "fresh install preserves Rex keybindings"
+    else
+      fail "Rex keybinding tests failed"
+      printf '%s\n' "$rex_out" | head -10 | sed 's/^/      /'
+    fi
+    if command -v rex >/dev/null 2>&1; then
+      if rex_report="$(rex --autostart=false config check --json "$rex_conf")" \
+          && jq -e '.exists == true and .diagnostics == []' <<<"$rex_report" >/dev/null; then
+        ok "Rex accepts its config without diagnostics"
+      else
+        fail "Rex config check failed or reported diagnostics"
+        printf '%s\n' "$rex_report" | jq -c '.diagnostics[]?' | sed 's/^/      /'
+      fi
+    else
+      skip "native Rex config validation" "rex not on PATH"
+    fi
+
     unparsed=""; unchecked=""; n_parsed=0
     while IFS= read -r f; do
       parse_ok "$f" >/dev/null 2>&1
@@ -539,15 +562,17 @@ else
     else
       skip "ghostty config validation" "ghostty not on PATH"
     fi
-    # starship exits 0 on an unknown key and only warns on stderr.
     s_conf="$fresh/home/.config/starship.toml"
-    if command -v starship >/dev/null 2>&1 && [ -f "$s_conf" ]; then
-      s_out="$(STARSHIP_CONFIG="$s_conf" starship print-config 2>&1 >/dev/null)"
-      if [ -z "$s_out" ]; then
+    if [ ! -f "$s_conf" ]; then
+      fail "fresh install is missing starship.toml"
+    elif command -v starship >/dev/null 2>&1; then
+      # Starship exits 0 on unknown keys and suppresses warnings already in its cache.
+      if s_out="$(STARSHIP_CONFIG="$s_conf" STARSHIP_CACHE="$fresh/starship-cache" STARSHIP_LOG=warn \
+          starship print-config 2>&1 >/dev/null)" && [ -z "$s_out" ]; then
         ok "starship accepts its config"
       else
-        fail "starship warns about its config"
-        printf '%s\n' "$s_out" | head -10 | sed 's/^/      /'
+        fail "starship config validation failed"
+        if [ -n "$s_out" ]; then printf '%s\n' "$s_out" | head -10 | sed 's/^/      /'; fi
       fi
     else
       skip "starship config validation" "starship not on PATH"
@@ -770,9 +795,9 @@ fi
 
 # Only files that exist — naming a missing file makes shellcheck emit an error
 # about the file itself, which then reads as "the repo has lint findings".
-sc_files=""
+sc_files=()
 for f in install.sh install.common.sh install.linux.sh check.sh tests/*.sh; do
-  [ -f "$f" ] && sc_files="$sc_files $f"
+  [ -f "$f" ] && sc_files+=("$f")
 done
 
 # chezmoi scripts are templates, so they can only be checked once rendered.
@@ -792,7 +817,7 @@ if command -v chezmoi >/dev/null 2>&1; then
       skip "sh -n $t" "renders empty on this OS"
     elif sh -n "$r" 2>/dev/null; then
       ok "sh -n $t (rendered)"
-      sc_files="$sc_files $r"
+      sc_files+=("$r")
     else
       fail "sh -n $t (rendered)"
       sh -n "$r" 2>&1 | sed 's/^/      /'
@@ -801,13 +826,11 @@ if command -v chezmoi >/dev/null 2>&1; then
 fi
 
 if command -v shellcheck >/dev/null 2>&1; then
-  # shellcheck disable=SC2086  # deliberate word splitting of the file list
-  sc_out="$(shellcheck -x -S warning $sc_files 2>&1)" || true
-  if [ -n "$sc_out" ]; then
-    fail "shellcheck (severity ≥ warning): $(printf '%s\n' "$sc_out" | grep -c '^In ' || true) location(s)"
-    printf '%s\n' "$sc_out" | head -40 | sed 's/^/      /'
+  if sc_out="$(shellcheck -x -S warning "${sc_files[@]}" 2>&1)"; then
+    ok "shellcheck clean at severity ≥ warning (${#sc_files[@]} files)"
   else
-    ok "shellcheck clean at severity ≥ warning ($(printf '%s' "$sc_files" | wc -w | tr -d ' ') files)"
+    fail "shellcheck failed (exit $?)"
+    if [ -n "$sc_out" ]; then printf '%s\n' "$sc_out" | head -40 | sed 's/^/      /'; fi
   fi
 else
   skip "shellcheck" "not installed"

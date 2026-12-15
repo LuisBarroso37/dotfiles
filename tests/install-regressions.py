@@ -297,6 +297,33 @@ warn() { echo "WARN:$*"; }; skip() { :; }
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn(expected, result.stdout)
 
+    @unittest.skipUnless(shutil.which("tmux"), "tmux is not installed yet")
+    def test_tmux_config_check(self):
+        source = (ROOT / "check.sh").read_text()
+        probe = re.search(r"^tmux_config_check\(\) \(.*?^\)$", source, re.M | re.S)[0]
+        script = probe + '\ntmux_config_check "$1"\n'
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "tmux.conf"
+            marker = Path(directory) / "ran"
+            for text, expected in (
+                ("set -g status-position top\n", ""),
+                ("not-a-tmux-command\n", "unknown command"),
+                ('''run-shell 'touch "$RUN_MARKER"'\n''', ""),
+            ):
+                with self.subTest(text=text):
+                    config.write_text(text)
+                    result = subprocess.run(["bash", "-c", script, "test", str(config)],
+                                            env=dict(os.environ, RUN_MARKER=str(marker)),
+                                            capture_output=True, text=True, timeout=10)
+                    output = result.stdout + result.stderr
+                    if expected:
+                        self.assertNotEqual(result.returncode, 0, output)
+                        self.assertIn(expected, output)
+                    else:
+                        self.assertEqual(result.returncode, 0, output)
+                        self.assertEqual(output, "")
+                    self.assertFalse(marker.exists(), "The syntax check ran a tmux command")
+
     def test_neovim_pack_ready(self):
         source = (ROOT / "check.sh").read_text()
         ready = re.search(r"^nvim_pack_ready\(\) \(.*?^\)$", source, re.M | re.S)[0]
@@ -338,6 +365,10 @@ detail() { :; }; pkill() { :; }
 ''' + probe
         for status, output, expected in (
             (0, "PROBE-COMPLETED", "OK:nvim loads without errors (pty, plugins loaded)"),
+            (0, "PROBE-COMPLETED\nE1568: Terminal did not respond to DSR request for 'background' color.",
+             "OK:nvim loads without errors (pty, plugins loaded)"),
+            (0, "PROBE-COMPLETED\nE5113: Plugin failed while handling E1568",
+             "FAIL:nvim reported errors on load"),
             (1, "PROBE-COMPLETED", "FAIL:nvim plugin-load probe exited 1"),
             (124, "PROBE-COMPLETED", "FAIL:nvim did not exit within 60s (config may be prompting or hung)"),
             (0, "", "FAIL:nvim probe never completed (exit 0) — it did not reach its own exit path"),
@@ -346,6 +377,64 @@ detail() { :; }; pkill() { :; }
                 env = dict(os.environ, PROBE_OUTPUT=output, PROBE_STATUS=str(status))
                 result = subprocess.run(["bash", "-uo", "pipefail", "-c", script], env=env,
                                         capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines()[0], expected, result.stdout)
+
+    @unittest.skipUnless(shutil.which("starship"), "Starship is not installed yet")
+    def test_starship_config_check(self):
+        source = (ROOT / "check.sh").read_text()
+        probe = re.search(r'^    s_conf=.*?^    fi$', source, re.M | re.S)[0]
+        script = r'''
+fresh="$1"
+ok() { echo "OK:$*"; }; fail() { echo "FAIL:$*"; }
+if [ "$2" = "silent failure" ]; then starship() { return 1; }; fi
+''' + probe
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for case, config, expected in (
+                ("valid", "add_newline = true\n", "OK:starship accepts its config"),
+                ("unknown key", "made_up_option = true\n", "FAIL:starship config validation failed"),
+                ("silent failure", "add_newline = true\n", "FAIL:starship config validation failed"),
+                ("missing", None, "FAIL:fresh install is missing starship.toml"),
+            ):
+                with self.subTest(case=case):
+                    fresh = root / case
+                    target = fresh / "home/.config/starship.toml"
+                    target.parent.mkdir(parents=True)
+                    if config is not None:
+                        target.write_text(config)
+                    env = dict(os.environ, STARSHIP_CACHE=str(root / "terminal-cache"), STARSHIP_LOG="error")
+                    if case == "unknown key":
+                        # The probe must still see the warning after the terminal logs it once.
+                        logged = subprocess.run(["starship", "print-config"], stdout=subprocess.DEVNULL,
+                                                stderr=subprocess.PIPE, text=True, check=True, timeout=10,
+                                                env=dict(env, STARSHIP_CONFIG=str(target), STARSHIP_LOG="warn"))
+                        self.assertIn("Unknown key", logged.stderr)
+                    result = subprocess.run(["bash", "-c", script, "test", str(fresh), case],
+                                            env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(expected, result.stdout)
+                    if case == "unknown key":
+                        self.assertIn("Unknown key", result.stdout)
+
+    def test_shellcheck_exit_status(self):
+        source = (ROOT / "check.sh").read_text()
+        probe = re.search(r'^if command -v shellcheck .*?^fi$', source, re.M | re.S)[0]
+        script = r'''
+sc_files=("rendered path/script.sh")
+shellcheck() {
+  [ "$#" -eq 4 ] && [ "$4" = "rendered path/script.sh" ] || return 2
+  return "$SHELLCHECK_STATUS"
+}
+ok() { echo "OK:$*"; }; fail() { echo "FAIL:$*"; }
+''' + probe
+        for status, expected in (
+            (0, "OK:shellcheck clean at severity ≥ warning (1 files)"),
+            (1, "FAIL:shellcheck failed (exit 1)"),
+        ):
+            with self.subTest(status=status):
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                        env=dict(os.environ, SHELLCHECK_STATUS=str(status)), timeout=10)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(result.stdout.strip(), expected)
 
