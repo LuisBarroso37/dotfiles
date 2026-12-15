@@ -13,6 +13,28 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class InstallRegressions(unittest.TestCase):
+    def test_neovim_version_floor(self):
+        linux = (ROOT / "install.linux.sh").read_text()
+        minimum = re.search(r'^min_version\(\).*?^}$', linux, re.M | re.S)[0]
+        result = subprocess.run(["bash", "-eu", "-c", minimum + "\nmin_version neovim\n"],
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.strip(), "0.13.0")
+        common = (ROOT / "install.common.sh").read_text()
+        finish = re.search(r'^finish_install\(\).*?^}$', common, re.M | re.S)[0]
+        for supported in (False, True):
+            with self.subTest(supported=supported):
+                script = r'''
+nvim() { [[ "$*" == *'has("nvim-0.13")'* ]] && return "$STATUS"; }
+run_shared_tail() { echo applied; }
+verify_install() { :; }
+print_next_steps() { :; }
+''' + finish + "\nfinish_install\n"
+                result = subprocess.run(["bash", "-eu", "-c", script],
+                                        env=dict(os.environ, STATUS=str(int(not supported))),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, int(not supported), result.stderr)
+                self.assertEqual("applied" in result.stdout, supported)
+
     def test_macos_runner_font_directory(self):
         workflow = (ROOT / ".github/workflows/dotfiles.yml").read_text()
         setup = textwrap.dedent(workflow.rsplit("run: |\n", 1)[1])
@@ -314,8 +336,7 @@ install_native_batch neovim xz ncurses unavailable
 LOG=/dev/null; PM=apt; FAILED_PKGS=""; MISSING=(); ready=""; calls=""
 pkg_name() { echo "$1"; }
 bin_name() { echo bash; }
-min_version() { [ "$1" != neovim ] || echo 9999; return 0; }
-tool_version() { echo 1.0; }
+min_version() { :; }
 tool_ok() { [ "$ready" = "$1" ]; }
 pm_install() { calls+="native "; return 1; }
 aur_name() { echo "$1"; }
@@ -325,13 +346,46 @@ gh_release_install() { calls+="release "; ready="$1"; }
 install_tool unavailable
 [ "$calls" = "native aur release " ]
 [ ${#MISSING[@]} = 0 ]
-calls=""; ready=""
-install_tool neovim
-[ "$calls" = "release " ]
 [ -z "$FAILED_PKGS" ]
 '''
         result = subprocess.run(["bash", "-eu", "-c", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_neovim_version_fallback(self):
+        shared = (ROOT / "install.common.sh").read_text()
+        linux = (ROOT / "install.linux.sh").read_text()
+        functions = "\n".join(
+            re.search(rf"^{name}\(\).*?^}}$", source, re.M | re.S)[0]
+            for source, names in (
+                (shared, ("tool_bins", "bin_name", "have_tool")),
+                (linux, ("pkg_name", "aur_name", "gh_release_repo", "min_version",
+                         "tool_version", "version_ge", "tool_ok", "install_tool")),
+            )
+            for name in names
+        )
+        script = functions + r'''
+LOG=/dev/null; PM=apt; FAILED_PKGS=""; MISSING=(); calls=()
+version="$1"; replacement="$2"
+nvim() { [ "$1" = --version ] && printf 'NVIM v%s\nBuild type: Release\n' "$version"; }
+pm_install() { calls+=(native); return 1; }
+aur_install() { calls+=(aur); return 1; }
+gh_release_install() { [ "$1" = neovim ] || return 1; calls+=(release); version="$replacement"; }
+install_tool neovim
+printf 'calls:%s\nmissing:%s\nfailed:%s\n' "${calls[*]-}" "${MISSING[*]-}" "${FAILED_PKGS# }"
+'''
+        for installed, replacement, calls, failure in (
+            ("0.12.3", "0.13.0", "release", ""),
+            ("0.13.0", "0.13.1", "", ""),
+            ("0.13.1", "0.13.0", "", ""),
+            ("0.12.3", "0.12.4", "release", "neovim"),
+        ):
+            with self.subTest(installed=installed, replacement=replacement):
+                result = subprocess.run(["bash", "-eu", "-c", script, "test", installed, replacement],
+                                        capture_output=True, text=True)
+                output = result.stdout + result.stderr
+                self.assertEqual(result.returncode, 0, output)
+                self.assertEqual(result.stdout.splitlines()[-3:],
+                                 [f"calls:{calls}", f"missing:{failure}", f"failed:{failure}"], output)
 
     def test_plugin_retries(self):
         for succeed_on, expected_attempts, expected_status in ((3, 3, 0), (4, 3, 1), (1, 1, 0)):

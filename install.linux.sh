@@ -469,12 +469,12 @@ gh_release_install() {
 # ---------------------------------------------------------------------------
 # 2c. Minimum versions
 # ---------------------------------------------------------------------------
-# Minimum versions required to load these configurations: vim.pack needs Neovim 0.12,
+# Minimum versions required to load these configurations: multicursors need Neovim 0.13,
 # and .zshrc's fzf --zsh integration needs fzf 0.48. atuin/config.toml's daemon-fuzzy
 # with autostart needs 18.24.6 (older builds reject the key or hang on shell exit).
 min_version() {
   case "$1" in
-    neovim) echo "0.12.0" ;;
+    neovim) echo "0.13.0" ;;
     fzf)    echo "0.48.0" ;;
     atuin)  echo "18.24.6" ;;
     *)      : ;;
@@ -719,7 +719,7 @@ hint() {
     lazygit)   echo "go install github.com/jesseduffield/lazygit@latest   (or GitHub releases)" ;;
     git-delta) echo "cargo install git-delta   (or GitHub releases: dandavison/delta)" ;;
     gh)        echo "GitHub's repo: https://github.com/cli/cli/blob/trunk/docs/install_linux.md" ;;
-    neovim)    echo "REQUIRED >= 0.12.0 for vim.pack — GitHub releases (neovim/neovim)" ;;
+    neovim)    echo "REQUIRED >= 0.13.0 for multicursors — GitHub releases (neovim/neovim)" ;;
     # Same story: .zshrc sources `fzf --zsh` (0.48+) and sets --color=selected-bg
     # (0.42+); Ubuntu 22.04's 0.29 makes every fzf call in the shell fail.
     fzf)       echo "REQUIRED >= 0.48 by .zshrc's 'fzf --zsh' — GitHub releases: junegunn/fzf" ;;

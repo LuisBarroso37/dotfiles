@@ -189,8 +189,8 @@ verify_install() {
 
 # Always print next steps, but return failure if shared steps or verification fail.
 finish_install() {
-  if ! nvim --headless -u NONE -i NONE --cmd 'if !has("nvim-0.12") | cquit | endif' +qa >/dev/null 2>&1; then
-    echo "!! Install Neovim 0.12 or later before applying these dotfiles. No dotfiles were applied." >&2
+  if ! nvim --headless -u NONE -i NONE --cmd 'if !has("nvim-0.13") | cquit | endif' +qa >/dev/null 2>&1; then
+    echo "!! Install Neovim 0.13 or later before applying these dotfiles. No dotfiles were applied." >&2
     return 1
   fi
   local rc=0
