@@ -533,6 +533,13 @@ else
       skip "native Rex config validation" "rex not on PATH"
     fi
 
+    if jq -e '.mcp.servers | has("kong-konnect") and all(.[]; .disabled == true)' \
+        "$fresh/home/.config/opencode/opencode.json" >/dev/null; then
+      ok "fresh install includes Kong Konnect and disables all OpenCode MCP servers"
+    else
+      fail "OpenCode config is missing, lacks Kong Konnect, or does not disable every MCP server"
+    fi
+
     unparsed=""; unchecked=""; n_parsed=0
     while IFS= read -r f; do
       parse_ok "$f" >/dev/null 2>&1
