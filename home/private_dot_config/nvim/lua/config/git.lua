@@ -2,7 +2,7 @@ require("gitsigns").setup({
   on_attach = function(buf)
     local gs = require("gitsigns")
     local maps = {
-      ["<leader>gtd"] = { gs.toggle_deleted, "Toggle deleted lines (inline)" },
+      ["<leader>gtd"] = { gs.preview_hunk_inline, "Preview hunk inline" },
       ["<leader>gtw"] = { gs.toggle_word_diff, "Toggle word diff" },
       ["<leader>ghp"] = { gs.preview_hunk_inline, "Preview hunk inline" },
       ["<leader>ghs"] = { gs.stage_hunk, "Stage hunk" },
@@ -32,7 +32,7 @@ require("scrollbar").setup({
 local diffbandit = require("diffbandit")
 diffbandit.setup({
   actions = { keys = { toggle_stage = "gs" } },
-  git = { panel = { keys = { toggle_stage = "gs", toggle_amend = "gS" } } },
+  git = { panel = { keys = { toggle_stage = "g<Space>", toggle_amend = "gS" } } },
 })
 
 local function open_diffbandit(args)

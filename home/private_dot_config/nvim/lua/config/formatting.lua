@@ -73,10 +73,9 @@ conform.setup({
     },
   },
 })
-function ConformFormatExpr()
+vim.o.formatexpr = function()
   return conform.formatexpr({ filter = exclude_eslint })
 end
-vim.o.formatexpr = "v:lua.ConformFormatExpr()"
 
 local function report_format_error(err)
   if err then

@@ -87,9 +87,12 @@ vim.api.nvim_create_autocmd({ "FileType", "BufWinEnter" }, {
     if ok and query then
       for _, win in ipairs(vim.fn.win_findbuf(event.buf)) do
         local options = vim.wo[win][0]
-        local expr = "v:lua.vim.treesitter.foldexpr()"
-        if options.foldmethod == "manual" and (options.foldexpr == "0" or options.foldexpr == expr) then
-          options.foldexpr = expr
+        local expr = options.foldexpr
+        if
+          options.foldmethod == "manual"
+          and (expr == "0" or expr == vim.treesitter.foldexpr or expr == "v:lua.vim.treesitter.foldexpr()")
+        then
+          options.foldexpr = vim.treesitter.foldexpr
           options.foldmethod = "expr"
         end
       end
@@ -108,7 +111,6 @@ vim.api.nvim_create_autocmd("UIEnter", {
       "bash",
       "c",
       "css",
-      "diff",
       "dockerfile",
       "go",
       "gomod",
@@ -141,10 +143,10 @@ vim.api.nvim_create_autocmd("UIEnter", {
     })
   end,
 })
-vim.api.nvim_create_autocmd("TextYankPost", {
+vim.api.nvim_create_autocmd({ "TextYankPost", "TextPutPost" }, {
   group = group,
   callback = function()
-    vim.hl.on_yank()
+    vim.hl.hl_op()
   end,
 })
 vim.api.nvim_create_autocmd("BufReadPost", {

@@ -15,8 +15,15 @@ local function update_tabline()
   vim.o.showtabline = 0
 end
 
-vim.api.nvim_create_autocmd({ "BufEnter", "BufAdd", "BufDelete", "BufFilePost", "BufModifiedSet" }, {
+vim.api.nvim_create_autocmd({ "BufEnter", "BufAdd", "BufDelete", "BufFilePost" }, {
   group = vim.api.nvim_create_augroup("BufferlineVisibility", { clear = true }),
+  callback = function()
+    vim.schedule(update_tabline)
+  end,
+})
+vim.api.nvim_create_autocmd("OptionSet", {
+  group = "BufferlineVisibility",
+  pattern = "modified",
   callback = function()
     vim.schedule(update_tabline)
   end,

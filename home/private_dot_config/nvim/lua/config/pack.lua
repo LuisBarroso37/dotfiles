@@ -2,6 +2,7 @@ local function gh(repo)
   return "https://github.com/" .. repo .. ".git"
 end
 
+-- Neovim 0.13 uses vim.async to install and update plugins in parallel.
 vim.pack.add({
   { src = gh("catppuccin/nvim"), name = "catppuccin" },
   { src = gh("saghen/blink.cmp"), version = vim.version.range("1.*") },

@@ -1,3 +1,5 @@
+assert(vim.fn.has("nvim-0.13") == 1, "This configuration requires Neovim 0.13 or later")
+
 require("config.options")
 require("config.pack")
 require("config.editor")

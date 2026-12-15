@@ -196,6 +196,21 @@ across restarts (`Ctrl+b Ctrl+s` to save, `Ctrl+b Ctrl+r` to restore).
 
 > `<leader>` is `Space`.
 
+### Native tools in Neovim 0.13
+
+| Action | Key / Command |
+|--------|---------------|
+| Review plugin updates | `:packupdate` |
+| Review downloaded updates without network access | `:packupdate ++offline` |
+| Restart Neovim and restore the current session | `ZR` or `:restart` |
+| Open the log directory / Neovim log | `:log` / `:log nvim` |
+| Extend the visual selection to include the next / previous sibling syntax node | `]N` / `[N` |
+| Open spelling suggestions in the Snacks picker | `z=` |
+
+Read the plugin update buffer before you accept changes.
+The configuration highlights yanked and pasted text.
+The four-line scroll margin also applies at the end of files.
+
 ### Movement
 
 | Action | Key |
@@ -239,6 +254,27 @@ across restarts (`Ctrl+b Ctrl+s` to save, `Ctrl+b Ctrl+r` to restore).
 | Next / prev buffer | `Ctrl+l` / `Ctrl+h` or `]b` / `[b` |
 | Close current buffer. Open the dashboard after the last buffer closes. | `<leader>bd` |
 | Close other buffers | `<leader>bo` |
+
+With active multicursors, `Ctrl+l` clears the cursors instead of selecting the next buffer.
+Use `]b` to select the next buffer without clearing them.
+
+### Multicursors (Neovim 0.13)
+
+Multicursors are extra cursor positions that repeat your edits.
+
+| Action | Key |
+|--------|-----|
+| Toggle a cursor at the current position | `Q` |
+| Place cursors at every match of the current word | `zq*` |
+| Place cursors at every search match | `zqgn` |
+| Place a cursor on each selected line | `Q` in visual mode |
+| Next / previous cursor | `]C` / `[C` |
+| Toggle relative movement at every cursor | `q=` |
+| Clear cursors | `Ctrl+l` |
+| Restore the previous cursors | `gQ` |
+
+Place cursors, then edit in normal, visual, or insert mode.
+Press `Ctrl+l` when you finish. Press `u` to undo the combined edit.
 
 ### Search & Replace
 
@@ -418,20 +454,19 @@ isn't what you want:
 | Diff current file (hunks) | `<leader>gd` |
 | **Review branch vs main** (tracked, pre-push) | `<leader>gr` |
 | Uncommitted changes, incl. untracked (pre-commit) | `<leader>gv` |
-| Close Diffview | `<leader>gV` |
-| History: file (follows renames) | `<leader>gH` |
-| History: selected range (visual mode) | `<leader>gH` |
-| History: current line | `<leader>gL` |
+| Close DiffBandit | `<leader>gV` |
+| History: current file | `<leader>gH` |
 | History: whole repo | `<leader>gA` |
 | Git log picker (snacks) | `<leader>gl` |
 | Git file history picker (snacks) | `<leader>gf` |
-| Toggle deleted lines inline (gitsigns) | `<leader>gtd` |
+| Preview the current hunk inline (gitsigns) | `<leader>gtd` / `<leader>ghp` |
 | Toggle word diff (gitsigns) | `<leader>gtw` |
 | Stage or reset the hunk or selected lines | `<leader>ghs` / `<leader>ghr` |
 
-> Diffview mappings (`gr` / `gv` / `gV` / `gH` / `gL` / `gA`) open in their own
-> tab — see the **Diffview** section below for navigating inside it.
-> `gl` / `gf` open Snacks pickers instead.
+The DiffBandit mappings open review and history views.
+See the DiffBandit section below for navigation.
+`gl` and `gf` open Snacks pickers instead.
+`gtd` previews one hunk, a block of changed lines, instead of toggling all deleted lines.
 
 ### Misc
 
@@ -525,62 +560,23 @@ isn't what you want:
 
 ---
 
-## Diffview
+## DiffBandit
 
-> Neovim git-review UI (file panel + side-by-side diffs). Independent of Lazygit
-> — use Lazygit to stage/commit, Diffview to review. Open with the `<leader>g`
-> mappings below; press `g?` inside any panel for full help.
-
-### When to use which
-
-| Goal | Mapping | Shows |
-|------|---------|-------|
-| Review the whole branch before pushing / for a PR | `<leader>gr` | Working tree vs merge-base with `main`: committed + staged + unstaged **tracked** changes. **No untracked files** (git can't diff those against a commit). |
-| Review before committing | `<leader>gv` | Working tree vs index: unstaged + staged + **untracked new files** (the only view that includes new files). |
-| Close the review | `<leader>gV` | — |
-
-### History (shows the actual diff at each change, like `git log -L`)
+DiffBandit shows Git changes and file history in Neovim.
+Press `g?` inside a panel or diff window for its current mappings.
 
 | Action | Mapping |
 |--------|---------|
-| File history (follows renames) | `<leader>gH` (normal) |
-| History of a selected range | `<leader>gH` (visual) |
-| History of the current line | `<leader>gL` |
-| Whole-repo history | `<leader>gA` |
-
-### Navigating the file panel
-
-| Action | Key |
-|--------|-----|
-| Next / prev file entry (move cursor) | `j` / `k` |
-| Open diff for selected entry | `<Enter>` / `o` / `l` |
-| Open diff for **next / prev** file | `<Tab>` / `<Shift+Tab>` |
-| First / last file | `[F` / `]F` |
-| Stage / unstage entry | `-` or `s` |
-| Stage all / unstage all | `S` / `U` |
-| Restore entry (discard changes) | `X` |
-| Toggle list ↔ tree view | `i` |
-| Refresh | `R` |
-| Open commit log panel | `L` |
-| Open the file (leave the diff) | `gf` |
-| Open file in new split / tab | `Ctrl+w Ctrl+f` / `Ctrl+w gf` |
-| Focus file panel | `<leader>e` |
-| Help (all keymaps) | `g?` |
-
-### Inside the diff windows
+| Review the branch against its default branch, excluding untracked files | `<leader>gr` |
+| Review uncommitted changes, including untracked files | `<leader>gv` |
+| Close the review | `<leader>gV` |
+| History of the current file | `<leader>gH` |
+| History of the repository | `<leader>gA` |
 
 | Action | Key |
 |--------|-----|
-| Next / prev changed hunk | `]c` / `[c` |
-| Switch between base (left) & working (right) | `Ctrl+w h` / `Ctrl+w l` |
-| Next / prev file | `<Tab>` / `<Shift+Tab>` |
-| Focus / toggle file panel | `<leader>e` / `<leader>b` |
-
-### File-history panel
-
-| Action | Key |
-|--------|-----|
-| Next / prev commit entry | `j` / `k` |
-| Open diff for the commit | `<Enter>` / `o` |
-| Open commit details | `L` |
-| Copy commit hash | `y` |
+| Stage or unstage a file in the file panel | `g<Space>` |
+| Stage or unstage a hunk in a diff window | `gs` |
+| Toggle flat or tree view in the file panel | `t` |
+| Refresh the file panel | `R` |
+| Show help | `g?` |

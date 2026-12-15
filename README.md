@@ -6,7 +6,7 @@ My personal dev environment: terminal, editor, shell, and CLI tools.
 
 | Tool | Config path | Purpose |
 |------|-------------|---------|
-| [Neovim](https://neovim.io) 0.12+ | `.config/nvim/` | Editor |
+| [Neovim](https://neovim.io) 0.13+ | `.config/nvim/` | Editor |
 | [SQLFluff](https://sqlfluff.com) | `.sqlfluff` | Default SQL dialect (Postgres) for Neovim formatting and linting |
 | [tmux](https://github.com/tmux/tmux) | `.config/tmux/tmux.conf` | Terminal multiplexer |
 | [sesh](https://github.com/joshmedeski/sesh) | `.config/sesh/sesh.toml` | tmux session manager |
@@ -294,7 +294,7 @@ workGitGroup = "company/projects"
 
 Without this value, work repositories use your personal Git identity after the update.
 
-Before you apply this configuration, make sure that `nvim --version` reports 0.12 or later.
+Before you apply this configuration, make sure that `nvim --version` reports 0.13 or later.
 If Neovim is older or missing, run the installer for your operating system first.
 The installer applies the configuration only after Neovim meets this requirement.
 
@@ -313,6 +313,9 @@ If the update changes `nvim-pack-lock.json`, restart Neovim if you did not do so
 `:lua vim.pack.update(nil, { target = 'lockfile' })` to match the installed plugins to the lockfile.
 Run `:write` in the update buffer to apply the changes. If `nvim-treesitter` changed,
 restart Neovim and run `:TSUpdate`.
+
+For an existing installation, run `:TSUninstall diff` once before `:TSUpdate`.
+This removes the external diff parser so Neovim uses its bundled copy.
 
 If the new commits also add a tool, run the install script again. It installs
 missing packages and applies the configuration:
@@ -342,9 +345,25 @@ mise use -g node@lts go@latest java@corretto-25
 
 ## Neovim
 
-This repository has a standalone Lua configuration for Neovim 0.12 or later.
+This repository has a standalone Lua configuration for Neovim 0.13 or later.
 Neovim uses its built-in `vim.pack` to install plugins.
 The lockfile, `nvim-pack-lock.json`, records the exact plugin revisions.
+Neovim 0.13 uses `vim.async` for parallel plugin installation and updates.
+Plugin setup stays sequential because it changes shared editor state.
+
+Multicursors are extra cursor positions that repeat your edits.
+Press `Q` to toggle a cursor, or `zq*` to place cursors at each match of the current word.
+Edit in normal, visual, or insert mode. Press `Ctrl+l` to clear the cursors.
+Press `gQ` to restore them. Use `]C` and `[C` to move between cursors.
+Without active multicursors, `Ctrl+l` still selects the next buffer.
+
+Neovim enables `autoread` by default, so it watches files for external changes.
+Neovim reloads unmodified buffers when another tool changes their files.
+The built-in directory browser remains available through `:edit path/to/dir/`.
+The configuration uses native Lua callbacks for Tree-sitter folds and highlights yanked or pasted text.
+Neovim supplies the diff parser, so the configuration does not install another copy.
+An older external copy takes precedence until you remove it with `:TSUninstall diff`.
+The `scrolloffpad` option keeps the four-line scroll margin at the end of files.
 
 Start `nvim` without a file or run `nvim .` to open the Snacks dashboard.
 Press `:` to open the command line in a centered window. Bufferline shows open
@@ -367,7 +386,7 @@ for the other shortcuts.
 | `Shift+Enter` on the command line, `Ctrl+f` and `Ctrl+b` to scroll Noice views | Noice displays the command line without these bindings. |
 | `Space xx` and `Space xX` for Trouble diagnostics | The same keys open Neovim lists for all diagnostics or the current buffer. |
 | `Space cs`, `Space cS`, `Space xL`, `Space xQ`, `Space xt`, `Space xT` for other Trouble views | Use `gr` for references, `:lopen` or `:copen` for lists, and `Space st` for TODO comments. `[q` and `]q` now move through the quickfix list only. |
-| `Shift+h`, `Shift+l`, `Space bp`, `Space bP`, `Space bl`, `Space br`, `Space bj` for Bufferline | Use `Ctrl+h` and `Ctrl+l` to cycle buffers or `Space ,` to pick one. Buffer pinning is gone. |
+| `Shift+h`, `Shift+l`, `Space bp`, `Space bP`, `Space bl`, `Space br`, `Space bj` for Bufferline | Use `[b` and `]b` to cycle buffers or `Space ,` to pick one. Buffer pinning is gone. |
 | `[B` and `]B` to reorder buffers in Bufferline | These keys now jump to the first and last buffers. |
 | `Space dr` for Rust debugging | The debug shortcut is gone. `Space cR` still opens Rust code actions. |
 | `Space e`, `Space fe`, `Space E`, and `Space fE` for the Snacks explorer | The same keys open `mini.files` at the project root or working directory. |

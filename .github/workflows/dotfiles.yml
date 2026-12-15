@@ -61,7 +61,7 @@ jobs:
           unset GITHUB_TOKEN
           python3 tests/install-regressions.py
           bash tests/install-neovim-plugins.sh
-          NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'autocmd VimEnter * ++once lua vim.schedule(function() dofile("tests/neovim-regressions.lua") end)' </dev/null
           python3 tests/desktop-regressions.py
           ./check.sh --offline
           INSTALL
@@ -90,6 +90,6 @@ jobs:
           DOTFILES_SKIP_MACOS_SETTINGS=1 ./install.sh </dev/null
           python3 tests/install-regressions.py
           bash tests/install-neovim-plugins.sh
-          NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'luafile tests/neovim-regressions.lua' </dev/null
+          NVIM_OFFLINE_CHECK=1 nvim --headless -i NONE -c 'autocmd VimEnter * ++once lua vim.schedule(function() dofile("tests/neovim-regressions.lua") end)' </dev/null
           PATH="/Applications/Ghostty.app/Contents/MacOS:$PATH" python3 tests/desktop-regressions.py
           PATH="/Applications/Ghostty.app/Contents/MacOS:$PATH" ./check.sh --offline

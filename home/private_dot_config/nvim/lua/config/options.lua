@@ -23,6 +23,7 @@ opt.number = true
 opt.pumheight = 10
 opt.relativenumber = true
 opt.scrolloff = 4
+opt.scrolloffpad = 1
 opt.sessionoptions = { "buffers", "curdir", "tabpages", "winsize", "help", "globals", "skiprtp", "folds" }
 opt.shiftwidth = 2
 opt.showmode = false

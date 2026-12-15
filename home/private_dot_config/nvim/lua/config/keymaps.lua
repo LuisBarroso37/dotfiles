@@ -86,7 +86,16 @@ map("<leader>fM", explore_cwd, "Toggle mini.files (cwd)")
 map("[b", "<cmd>bprevious<cr>", "Previous buffer")
 map("]b", "<cmd>bnext<cr>", "Next buffer")
 map("<C-h>", "<cmd>BufferLineCyclePrev<cr>", "Previous buffer")
-map("<C-l>", "<cmd>BufferLineCycleNext<cr>", "Next buffer")
+local multicursor = vim.api.nvim_create_namespace("nvim.multicursor")
+map("<C-l>", function()
+  local cursors = vim.api.nvim_buf_get_extmarks(0, multicursor, 0, -1, { limit = 1 })
+  if #cursors > 0 then
+    vim.api.nvim_buf_clear_namespace(0, multicursor, 0, -1)
+    vim.cmd("nohlsearch | diffupdate | redraw!")
+  else
+    vim.cmd.BufferLineCycleNext()
+  end
+end, "Clear multicursors or next buffer")
 map("<leader>bd", function()
   local buf = vim.api.nvim_get_current_buf()
   local last = vim.bo[buf].buflisted and #vim.fn.getbufinfo({ buflisted = 1 }) == 1
@@ -117,8 +126,7 @@ end, "Terminal (cwd)")
 local function terminal()
   Snacks.terminal.focus(nil, { cwd = root() })
 end
-map("<C-/>", terminal, "Focus project terminal")
-map("<C-_>", terminal, "Focus project terminal")
+map({ "<C-/>", "<C-_>" }, terminal, "Focus project terminal")
 
 map("<Esc>", "<cmd>nohlsearch<cr><Esc>", "Clear search highlight")
 map("<leader>ur", "<cmd>nohlsearch<bar>diffupdate<bar>redraw!<cr>", "Redraw and clear search highlight")
