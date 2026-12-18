@@ -5,6 +5,7 @@
 - Keep plans and replies concise. Remove repetition, background explanations
   and steps that do not change the outcome. I want short and clear plans/replies.
 - Avoid vague terms and explain everything properly and in the simplest way possible.
+- State the concrete action instead of shorthand. Name the repository, file or job to change and the expected result. For transfers, name the source and destination.
 - Do not put a comma before `and` in prose. Preserve code and quoted text.
 - Use full repository names throughout plans and ticket descriptions.
 - Preserve my edits and decisions. Restore removed steps only to address
