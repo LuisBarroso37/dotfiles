@@ -1,10 +1,9 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "model": "trellis/gpt-6.2-sol",
+  "model": "trellis/gemini-4-neon",
   "share": "disabled",
   "instructions": [
-    "~/.config/opencode/simple-english.md",
-    "~/.config/opencode/style-bridge.md"{{ with get . "workDir" }},
+    "~/.config/opencode/simple-english.md"{{ with get . "workDir" }},
     "{{ . }}/AGENTS.md"{{ end }}
   ],
   "skills": ["~/.config/opencode/skills/simple-english"],
@@ -13,10 +12,19 @@
       "model": "trellis/gpt-6.2-sol"
     },
     "explore": {
-      "model": "trellis/gpt-6-luna"
+      "model": "trellis/gpt-6.2-sol"
     },
     "title": {
       "model": "trellis/gpt-6-luna"
+    },
+    "reviewer": {
+      "description": "Reviews code changes, commits, merge requests and pull requests. Use this agent whenever the user asks for any kind of review.",
+      "mode": "subagent",
+      "model": "trellis/gpt-6.3-astra",
+      "system": "Review the requested changes. Do not modify files. List findings in severity order with file and line references.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" }
+      ]
     }
   },
   "permissions": [
@@ -69,7 +77,6 @@
     }
   },
   "plugins": [
-    "@tarquinen/opencode-dcp@latest",
-    "@dietrichgebert/ponytail@latest"
+    "@tarquinen/opencode-dcp@latest"
   ]
 }
