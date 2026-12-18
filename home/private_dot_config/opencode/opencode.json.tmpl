@@ -8,6 +8,9 @@
   ],
   "skills": ["~/.config/opencode/skills/simple-english"],
   "agents": {
+    "build": {
+      "model": "trellis/gemini-4-neon#medium"
+    },
     "general": {
       "model": "trellis/gpt-6.2-sol"
     },
@@ -17,7 +20,7 @@
     "reviewer": {
       "description": "Reviews code changes, commits, merge requests and pull requests. Use this agent whenever the user asks for any kind of review.",
       "mode": "subagent",
-      "model": "trellis/gpt-6.3-astra",
+      "model": "trellis/gpt-6.3-astra#high",
       "system": "Review the requested changes. Do not modify files. List findings in severity order with file and line references.",
       "permissions": [
         { "action": "edit", "resource": "*", "effect": "deny" }
